@@ -181,6 +181,7 @@ public final class welcomeTopComponent extends TopComponent {
         }
 
         updateRecentProject();
+        TelemetryClient.sendStartupPingAsync();
 
     }
 

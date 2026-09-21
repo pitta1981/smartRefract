@@ -35,5 +35,8 @@ nbdist/
 nbactions.xml
 nb-configuration.xml
 
+# Local telemetry endpoint
+/telemetry.php
+
 
 
