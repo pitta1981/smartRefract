@@ -46,6 +46,12 @@ public class Indagine {
     OutputStreamWriter os;
     public boolean licenza = true;
     public Bool[] useManPhant = new Bool[2];
+    /**
+     * Metodo del phantoming automatico: false = sequenziale (allineamento di
+     * ogni ramo alla retta di best-fit), true = minimi quadrati congiunti
+     * robusti con lambda automatico. Vedi {@link Phantoming}.
+     */
+    public boolean phantomJoint = false;
     
     public int max3 = 0, maxR3 = 0;
 
@@ -818,7 +824,8 @@ public class Indagine {
         } catch (IOException ex) {
             Logger.getLogger(Indagine.class.getName()).log(Level.SEVERE, null, ex);
         }
-        if (max3 >= 2 && maxR3 >= 2) {
+        boolean terzoStrato = hasLayer(3);
+        if (terzoStrato) {
 
             try {
                 //   phantom1();
@@ -842,7 +849,10 @@ public class Indagine {
         double[] zz = grm.compute_zz(tG, v1, v0);
         double[] tG2;
         Zg2 = new double[1];
-        if (VfB_A[2].fb.length == stesa.get(0).ch) {
+        V3 = 0;
+        // Il solo controllo sulla lunghezza non basta: VfB_A[2] può contenere il
+        // phantom di un calcolo precedente, quando il terzo strato c'era ancora.
+        if (terzoStrato && VfB_A[2].fb.length == stesa.get(0).ch) {
             Tv2 = grm.compute_tV(VfB_A[2], VfB_R[2], Math.max(VfB_A[2].tAB, VfB_R[2].tAB), xy2);
             double v2 = grm.compute_v1(Tv2, VfB_A[1].spaz);
             tG2 = grm.compute_tG(tG, VfB_A[2], VfB_R[2], Math.max(VfB_A[2].tAB, VfB_R[2].tAB), xy, v2);
@@ -883,6 +893,8 @@ public class Indagine {
             } catch (IOException ex) {
                 Logger.getLogger(Indagine.class.getName()).log(Level.SEVERE, null, ex);
             }
+            // Azzera il terzo strato di un eventuale calcolo precedente
+            Zg2 = new double[1];
             if (max3 > 3 && maxR3 > 3) {
 
                 try {
@@ -1625,406 +1637,55 @@ public class Indagine {
         return sum / (Math.abs(fi - in) + 1);
     }
 
-    private int rif(ArrayList linea) {
-        int ind = 99;
-        double shot = 0;
-        double sx = ((FirstBrakeList) linea.get(0)).spaz_in;
-        double dx = ((FirstBrakeList) linea.get(0)).spaz_in + (((FirstBrakeList) linea.get(0)).spaz * (((FirstBrakeList) linea.get(0)).ch - 2));
-        double dist = 999;
-
-        for (int n = 0; n < linea.size(); n++) {
-            FirstBrakeList i = (FirstBrakeList) linea.get(n);
-            if (i.scoppio <= sx) {
-                if (sx - i.scoppio < dist) {
-                    dist = dist = sx - i.scoppio;
-                    ind = n;
-                }
-            }
-        }
-        /*
-         if i.shot<sx:
-         if sx-i.shot<dist:
-         dist=sx-i.shot
-         ind=n
-         */
-        return ind;
-    }
-
-    private int rif_rit(ArrayList linea) {
-        int ind = 99;
-        double shot = 0;
-        double sx = ((FirstBrakeList) linea.get(0)).spaz_in;
-        double dx = ((FirstBrakeList) linea.get(0)).spaz_in + (((FirstBrakeList) linea.get(0)).spaz * (((FirstBrakeList) linea.get(0)).ch - 2));
-        double dist = 99999;
-
-        for (int n = 0; n < linea.size(); n++) {
-            FirstBrakeList i = (FirstBrakeList) linea.get(n);
-            if (i.scoppio >= dx) {
-                if (-dx + i.scoppio < dist) {
-                    dist = -dx + i.scoppio;
-                    ind = n;
-                }
-            }
-        }
-
-        return ind;
-    }
-
-    private FirstBrakeList phnt(ArrayList list) {
-        ObjCp obj = new ObjCp();
-        int ind = rif(list);
-        System.out.println("TIRO ESTERNO " + rif(list));
-        try {
-            os.write("\nTIRO ESTERNO " + rif(list));
-        } catch (IOException ex) {
-            Logger.getLogger(Indagine.class.getName()).log(Level.SEVERE, null, ex);
-        }
-
-        FirstBrakeList ph;// = new FirstBrakeList(((FirstBrakeList) list.get(ind)).ch);
-        ph = (FirstBrakeList) obj.copy(list.get(ind));
-        ph.xsc = ph.scoppio;
-        System.out.println("PH " + ph.fb.length);
-        double dst = 0.0;
-        for (int m = 0; m < list.size(); m++) {
-            int n = 0;
-            dst = 0;
-            boolean primo = true;
-            FirstBrakeList i = (FirstBrakeList) list.get(m);
-            for (int o = 0; o < i.fb.length; o++) {
-                ph.fb[o].posx = ph.spaz_in + (o * ph.spaz);
-                if (i.fb[o].time > -5) {
-                    if (ph.fb[o].time > -5) {
-                        if (primo) {
-                            primo = false;
-                            dst = (ph.fb[o].time - i.fb[o].time) + dst;
-                            n = n + 1 - 1;
-                        }
-                    }
-                }
-            }
-
-            if (n > 0) {
-                dst = dst / n;
-                for (int o = 0; o < i.fb.length; o++) {
-
-                    if (i.fb[o].time > -5) {
-                        //#print "n",n,dsv
-                        if (ph.fb[o].time <= -5.0) {
-                            ph.setFB(o, i.fb[o].time + dst);
-                        }
-                    }
-                }
-            } else {
-                dst = 0;
-                primo = true;
-                for (int o = 0; o < i.fb.length; o++) {
-                    if (i.fb[o].time > -5) {
-                        //#print "y",phant.getY(((o-1) * phant.spaz) + phant.spaz_in),i.fbla2[o],phant.getY(((5-1) * phant.spaz) + phant.spaz_in)
-                        if (primo) {
-                            primo = false;
-                            dst = (ph.getT(((o) * ph.spaz) + ph.spaz_in) - i.fb[o].time) + dst;
-                            n = n + 1;
-                        }
-                    }
-                }
-                dst = dst / n;
-                //#print "d",dsv,n
-                for (int o = 0; o < i.fb.length; o++) {
-
-                    if (i.fb[o].time > -5) {
-                        if (ph.fb[o].time <= -5.0) {
-                            ph.setFB(o, i.fb[o].time + dst);
-                        }
-                    }
-
-                }
-            }
-        }
-
-        for (int o = 0; o < ph.fb.length; o++) {
-            System.out.println(">>>>>> " + o + " " + ph.fb[o].time);
-            try {
-                if (ph.fb[o].time > -1) {
-                    os.write("\n>>>PH>>>  \t" + ph.fb[o].posx + "\t " + ph.fb[o].time);
-                } else {
-                    ph.fb[o].time = ph.getT(ph.fb[o].posx);
-                    os.write("\n>>>PHi>>  \t" + ph.fb[o].posx + "\t " + ph.getT(ph.fb[o].posx));
-                }
-            } catch (IOException ex) {
-                Logger.getLogger(Indagine.class.getName()).log(Level.SEVERE, null, ex);
-            }
-        }
-
-        return ph;
-    }
-
-    private FirstBrakeList phnt_rit(ArrayList list) {
-        ObjCp obj = new ObjCp();
-        int ind = rif_rit(list);
-        System.out.println("TIRO ESTERNO " + rif_rit(list));
-
-        try {
-            os.write("\nTIRO ESTERNO <" + rif_rit(list));
-        } catch (IOException ex) {
-            Logger.getLogger(Indagine.class.getName()).log(Level.SEVERE, null, ex);
-        }
-
-        FirstBrakeList ph = new FirstBrakeList(((FirstBrakeList) list.get(ind)).ch);
-        ph = (FirstBrakeList) obj.copy(list.get(ind));
-        ph.xsc = ph.scoppio;
-        System.out.println("PH " + ph.fb.length);
-        double dst = 0.0;
-        for (int m = list.size() - 1; m >= 0; m--) {
-            int n = 0;
-            dst = 0;
-            boolean primo = true;
-            FirstBrakeList i = (FirstBrakeList) list.get(m);
-            for (int o = i.fb.length - 1; o >= 0; o--) {
-                ph.fb[o].posx = ph.spaz_in + (o * ph.spaz);
-                if (i.fb[o].time > -5) {
-                    if (ph.fb[o].time > -5) {
-                        if (primo) {
-                            primo = false;
-                            dst = (ph.fb[o].time - i.fb[o].time) + dst;
-                            n = n + 1 - 1;
-
-                        }
-
-                    }
-                }
-            }
-
-            if (n > 0) {
-                dst = dst / n;
-                for (int o = 0; o < i.fb.length; o++) {
-
-                    if (i.fb[o].time > -5) {
-                        //#print "n",n,dsv
-                        if (ph.fb[o].time <= -5.0) {
-                            ph.setFB(o, i.fb[o].time + dst);
-                        }
-                    }
-                }
-            } else {
-                dst = 0;
-                n = 0;
-                primo = true;
-                for (int o = i.fb.length - 1; o >= 0; o--) {
-                    if (i.fb[o].time > -5) {
-                        //#print "y",phant.getY(((o-1) * phant.spaz) + phant.spaz_in),i.fbla2[o],phant.getY(((5-1) * phant.spaz) + phant.spaz_in)
-                        if (primo) {
-                            primo = false;
-                            dst = (ph.getT(((o) * ph.spaz) + ph.spaz_in) - i.fb[o].time) + dst;
-                            n = n + 1;
-                        }
-                    }
-                }
-                dst = dst / n;
-                //#print "d",dsv,n
-                for (int o = 0; o < i.fb.length; o++) {
-
-                    if (i.fb[o].time > -5) {
-                        if (ph.fb[o].time <= -5.0) {
-                            ph.setFB(o, i.fb[o].time + dst);
-                        }
-                    }
-
-                }
-            }
-        }
-
-        for (int o = 0; o < ph.fb.length; o++) {
-
-            try {
-                if (ph.fb[o].time > -1) {
-                    os.write("\n<<<PH<<<  \t" + ph.fb[o].posx + "\t " + ph.fb[o].time);
-                } else {
-                    ph.fb[o].time = ph.getT(ph.fb[o].posx);
-                    os.write("\n<<<PHi<<  \t" + ph.fb[o].posx + "\t " + ph.getT(ph.fb[o].posx));
-                }
-
-                os.flush();
-            } catch (IOException ex) {
-                Logger.getLogger(Indagine.class.getName()).log(Level.SEVERE, null, ex);
-            }
-            System.out.println("<<<<<< " + o + " " + ph.fb[o].time);
-        }
-
-        return ph;
-    }
-
+    /**
+     * Costruisce le dromocrone phantom (andata VfB_A, ritorno VfB_R) del
+     * rifrattore livello+1 combinando i rami dello stesso strato di tutti i
+     * tiri, e calcola i tempi reciproci tAB. Vedi {@link Phantoming}.
+     * I picking sono letti direttamente da stesa con lo stesso filtro di
+     * writeDromo (strato, direzione, enabled).
+     */
     public void phantom(int livello) throws IOException {
         int layer = livello + 1;
+        os.write("\n--- Phantom - layer " + layer);
 
-        os.write("--- Phantom - ");
-        os.write("layer " + layer);
-        int lay = 0;
-        char dir = 'N';
-        ArrayList and = new ArrayList();
-        boolean bool_l = false;
-        FirstBrakeList fbl = null;
-        System.out.println("1--");
-        String userHome = "user.home";
-
-        // We get the path by getting the system property with the 
-        // defined key above. 
-        String path = System.getProperty(userHome);
-        try (FileInputStream fis = new FileInputStream(path + "/smartRefract-data/" + "dromo.txt");
-             InputStreamReader isr = new InputStreamReader(fis);
-             BufferedReader br = new BufferedReader(isr)) {
-            String linea;
-            linea = br.readLine();
-            int tiro = 0;
-            while (linea != null) {
-                if (linea.substring(0, 1).equals("l")) {
-                    bool_l = true;
-
-                    String[] spl = linea.split(" ");
-                    lay = Integer.parseInt(spl[1]);
-
-                    try {
-                        if (lay == 1) {
-                            fbl = new FirstBrakeList((stesa.get(0)).fb.length);
-                            tiro++;
-                            dir = 'N';
-                        }
-                    } catch (Exception ex) {
-                        System.out.println(linea + " " + spl[1]);
-                    }
-
-                } else if (linea.substring(0, 1).equals("F")) {
-                    if (dir == 'A') {
-                        and.add(fbl);
-                        System.out.println("shot " + fbl.scoppio);
-                        os.write("\nA shot " + fbl.scoppio);
-                    }
-                } else {
-                    if (bool_l) {
-                        //System.out.println("<<< " + linea);
-                        String[] spl = linea.split(" ");
-                        fbl.spaz_in = Double.parseDouble(spl[0]);
-                        fbl.spaz = Double.parseDouble(spl[1]);
-                        fbl.scoppio = Double.parseDouble(spl[2]);
-                        bool_l = false;
-                    } else {
-                        if (lay == layer) {
-                            String[] spl = linea.split(" ");
-
-                            int ch = Integer.parseInt(spl[0]);
-                            if (((ch - 1) * fbl.spaz) + fbl.spaz_in > fbl.scoppio) {
-                                // System.out.println(" linea " + spl[1]);
-                                if (Double.parseDouble(spl[1]) > -5.0) {
-                                    System.out.println(" PH " + ch + " " + Double.parseDouble(spl[1]));
-                                    os.write("\n PH " + ch + " " + Double.parseDouble(spl[1]));
-                                    fbl.setFB(ch, Double.parseDouble(spl[1]));
-                                    dir = 'A';
-                                }
-                            }
-
-                        }
-                    }
-                }
-
-                linea = br.readLine();
-
-            }
-            // br.close();
-
-        } catch (Exception ex) {
-            Logger.getLogger(Indagine.class.getName()).log(Level.SEVERE, null, ex);
-            System.out.println("2--" + ex.toString());
+        if (stesa == null || stesa.isEmpty()) {
+            return;
         }
-        VfB_A[livello] = phnt(and);
-        //VfB_A[livello].fb.length;
+        int nch = stesa.get(0).fb.length;
+        StringBuilder log = new StringBuilder();
 
-        System.out.println("AND : " + and.size());
-        os.write("\n And " + and.size());
-        dir = 'N';
-        and = new ArrayList();
-        bool_l = false;
-        fbl = null;
-        System.out.println("3--");
+        java.util.List<FirstBrakeList> rami_and = Phantoming.collectBranches(stesa, layer, 0, nch);
+        java.util.List<FirstBrakeList> rami_rit = Phantoming.collectBranches(stesa, layer, 1, nch);
+        FirstBrakeList and = phantomJoint
+                ? Phantoming.buildJoint(rami_and, true, nch, log)
+                : Phantoming.build(rami_and, true, nch, log);
+        FirstBrakeList rit = phantomJoint
+                ? Phantoming.buildJoint(rami_rit, false, nch, log)
+                : Phantoming.build(rami_rit, false, nch, log);
 
-        try (FileInputStream fis = new FileInputStream(path + "/smartRefract-data/" + "dromo.txt");
-             InputStreamReader isr = new InputStreamReader(fis);
-             BufferedReader br = new BufferedReader(isr)) {
-            String linea;
-            linea = br.readLine();
-            int tiro = 0;
-            while (linea != null) {
-                if (linea.substring(0, 1).equals("l")) {
-                    bool_l = true;
-
-                    String[] spl = linea.split(" ");
-                    lay = Integer.parseInt(spl[1]);
-
-                    try {
-                        if (lay == 1) {
-                            fbl = new FirstBrakeList((stesa.get(0)).fb.length);
-                            tiro++;
-                            dir = 'N';
-                        }
-                    } catch (Exception ex) {
-                        System.out.println(linea + " " + spl[1]);
-                    }
-
-                } else if (linea.substring(0, 1).equals("F")) {
-                    if (dir == 'R') {
-                        and.add(fbl);
-                        System.out.println("shot " + fbl.scoppio);
-                        os.write("\n R Shot " + fbl.scoppio);
-                    }
-                } else {
-                    if (bool_l) {
-                        //System.out.println("<<< " + linea);
-                        String[] spl = linea.split(" ");
-                        fbl.spaz_in = Double.parseDouble(spl[0]);
-                        fbl.spaz = Double.parseDouble(spl[1]);
-                        fbl.scoppio = Double.parseDouble(spl[2]);
-                        bool_l = false;
-                    } else {
-                        if (lay == layer) {
-                            String[] spl = linea.split(" ");
-
-                            int ch = Integer.parseInt(spl[0]);
-                            if (((ch - 1) * fbl.spaz) + fbl.spaz_in > fbl.scoppio) {
-                                // System.out.println(" linea " + spl[1]);
-                                if (Double.parseDouble(spl[1]) > -5.0) {
-                                    //System.out.println(" PH "+ ch+ " "+Double.parseDouble(spl[1]));
-                                    //fbl.setFB(ch, Double.parseDouble(spl[1]));
-                                    dir = 'A';
-                                }
-                            } else {
-                                if (Double.parseDouble(spl[1]) > -5.0) {
-
-                                    System.out.println(" PH " + ch + " " + Double.parseDouble(spl[1]));
-                                    os.write("\n PH " + ch + " " + Double.parseDouble(spl[1]));
-
-                                    fbl.setFB(ch, Double.parseDouble(spl[1]));
-                                    dir = 'R';
-
-                                }
-                            }
-                        }
-
-                    }
-                }
-                linea = br.readLine();
-            }
-
-        } catch (IOException ex) {
-            Logger.getLogger(Indagine.class.getName()).log(Level.SEVERE, null, ex);
-            System.out.println("2--" + ex.toString());
+        if (and == null || rit == null) {
+            // Dati insufficienti: phantom vuoti, cosi' i controlli a valle
+            // (fb.length == ch) escludono lo strato invece di usare valori vecchi.
+            VfB_A[livello] = new FirstBrakeList();
+            VfB_R[livello] = new FirstBrakeList();
+            os.write(log.toString());
+            os.write("\nPhantom layer " + layer + " non calcolabile");
+            os.flush();
+            return;
         }
 
-        VfB_R[livello] = phnt_rit(and);
-        VfB_R[livello].tAB = VfB_A[livello].getT(VfB_R[livello].scoppio);
-        System.out.println("<<<<<<<<<< TAB " + VfB_R[livello].tAB);
-        os.write("\n<<<<<<<<<< TAB " + VfB_R[livello].tAB);
-        VfB_A[livello].tAB = VfB_R[livello].getT(VfB_A[livello].scoppio);
+        // Tempo reciproco: tempo del phantom di andata nella posizione del tiro
+        // di riferimento del ritorno, e viceversa.
+        rit.tAB = Phantoming.timeAt(and, rit.scoppio);
+        and.tAB = Phantoming.timeAt(rit, and.scoppio);
+        VfB_A[livello] = and;
+        VfB_R[livello] = rit;
 
-        System.out.println("RIT : " + and.size());
-        os.write("\nRIT : " + and.size());
+        os.write(log.toString());
+        for (int o = 0; o < nch; o++) {
+            os.write("\nPH\t" + and.fb[o].posx + "\t" + and.fb[o].time + "\t" + rit.fb[o].time);
+        }
+        os.write("\nTAB A->R " + rit.tAB + "  R->A " + and.tAB);
         os.flush();
     }
 
@@ -2143,6 +1804,14 @@ public class Indagine {
             System.out.println("writeDromo IOEx  " + ex.getMessage());
         }
 
+    }
+
+    /**
+     * Vero se i picking assegnati allo strato sono sufficienti, in andata e in
+     * ritorno, per calcolarne il rifrattore.
+     */
+    public boolean hasLayer(int layer) {
+        return count_element_layer(layer, 0) >= 2 && count_element_layer(layer, 1) >= 2;
     }
 
     public int count_element_layer(int layer, int direzione) {

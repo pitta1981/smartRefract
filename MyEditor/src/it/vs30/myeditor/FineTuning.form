@@ -164,7 +164,7 @@
                       <Group type="103" groupAlignment="0" attributes="0">
                           <Group type="102" attributes="0">
                               <EmptySpace max="-2" attributes="0"/>
-                              <Component id="jPanel6" min="-2" pref="79" max="-2" attributes="0"/>
+                              <Component id="jPanel6" min="-2" pref="105" max="-2" attributes="0"/>
                               <EmptySpace max="-2" attributes="0"/>
                               <Component id="jPanel8" min="-2" max="-2" attributes="0"/>
                               <EmptySpace min="-2" pref="5" max="-2" attributes="0"/>
@@ -198,7 +198,7 @@
                         </Property>
                         <Property name="name" type="java.lang.String" value="Automatic phantoming" noResource="true"/>
                         <Property name="preferredSize" type="java.awt.Dimension" editor="org.netbeans.beaninfo.editors.DimensionEditor">
-                          <Dimension value="[240, 69]"/>
+                          <Dimension value="[240, 95]"/>
                         </Property>
                       </Properties>
 
@@ -221,6 +221,7 @@
                                           <EmptySpace type="unrelated" max="-2" attributes="0"/>
                                           <Component id="auto_phantom_layer1" min="-2" max="-2" attributes="0"/>
                                       </Group>
+                                      <Component id="jointPhantom_CheckBox" min="-2" max="-2" attributes="0"/>
                                   </Group>
                                   <EmptySpace max="32767" attributes="0"/>
                               </Group>
@@ -240,6 +241,8 @@
                                       <Component id="jRadioButton6" alignment="3" min="-2" max="-2" attributes="0"/>
                                       <Component id="jLabel3" alignment="3" min="-2" max="-2" attributes="0"/>
                                   </Group>
+                                  <EmptySpace max="-2" attributes="0"/>
+                                  <Component id="jointPhantom_CheckBox" min="-2" max="-2" attributes="0"/>
                                   <EmptySpace pref="7" max="32767" attributes="0"/>
                               </Group>
                           </Group>
@@ -289,7 +292,20 @@
                             </Property>
                           </Properties>
                         </Component>
-                        <Component class="javax.swing.JLabel" name="jLabel1">
+<Component class="javax.swing.JCheckBox" name="jointPhantom_CheckBox">
+                          <Properties>
+                            <Property name="text" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
+                              <ResourceString bundle="it/vs30/myeditor/Bundle.properties" key="FineTuning.jointPhantom_CheckBox.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+                            </Property>
+                            <Property name="toolTipText" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
+                              <ResourceString bundle="it/vs30/myeditor/Bundle.properties" key="FineTuning.jointPhantom_CheckBox.toolTipText" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>
+                            </Property>
+                          </Properties>
+                          <Events>
+                            <EventHandler event="itemStateChanged" listener="java.awt.event.ItemListener" parameters="java.awt.event.ItemEvent" handler="jointPhantom_CheckBoxItemStateChanged"/>
+                          </Events>
+                        </Component>
+                                                <Component class="javax.swing.JLabel" name="jLabel1">
                           <Properties>
                             <Property name="text" type="java.lang.String" editor="org.netbeans.modules.i18n.form.FormI18nStringEditor">
                               <ResourceString bundle="it/vs30/myeditor/Bundle.properties" key="FineTuning.jLabel1.text" replaceFormat="org.openide.util.NbBundle.getMessage({sourceFileName}.class, &quot;{key}&quot;)"/>

@@ -241,31 +241,17 @@ public class JTraceDlg extends javax.swing.JDialog {
     }//GEN-LAST:event_jButton4ActionPerformed
 
 private void jButton6ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton6ActionPerformed
-// TODO add your handling code here:
-    if (Tv.avgMAX == false && Tv.scaleX == 1) {
-        Tv.avgMAX = true;
-    } else {
-
-        Tv.avgMAX = false;
-        Tv.scaleX = Tv.scaleX * 1.2;
-    }
+    // Zoom in di ampiezza (stesso comportamento del pulsante nella sidebar)
     this.setVisible(false);
-    Tv.resized(Tv.getWidth(), Tv.getHeight());
-
+    Tv.zoomAmplitudeIn();
     Tv.undo();
-    Tv.repaint();
-    Tv.invalidate();
 }//GEN-LAST:event_jButton6ActionPerformed
 
 private void jButton7ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton7ActionPerformed
-    Tv.scaleX = 1;
-    Tv.resized(Tv.getWidth(), Tv.getHeight());
-
-    Tv.avgMAX = false;
+    // Riporta a 1 il guadagno di ampiezza
     this.setVisible(false);
+    Tv.resetAmplitude();
     Tv.undo();
-    Tv.repaint();
-    Tv.invalidate();
 
     // TODO add your handling code here:
 }//GEN-LAST:event_jButton7ActionPerformed

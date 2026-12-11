@@ -45,10 +45,11 @@ import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.Rectangle;
 import java.awt.RenderingHints;
-import java.awt.TexturePaint;
+import java.awt.Shape;
+import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
+import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -65,15 +66,52 @@ import org.myorg.myapi.FirstBrakeList;
 import org.myorg.myapi.Indagine;
 import org.myorg.myapi.Trace;
 //import org.myorg.myviewer.MyViewerTopComponent;
-import org.openide.util.Lookup;
 import org.openide.windows.TopComponent;
 import org.openide.windows.WindowManager;
 
 /**
+ * Vista delle tracce sismiche di un tiro, usata per il picking dei primi arrivi.
+ * <p>
+ * Ogni traccia occupa una colonna (un "canale") larga {@link #channelWidth()}
+ * pixel; il tempo cresce verso il basso. Il disegno avviene in tre strati:
+ * <ol>
+ * <li>heatmap colorata di sfondo, calcolata in background e messa in cache
+ * ({@link #draw_seism_heatmap});</li>
+ * <li>tracce in modalità wiggle con i lobi positivi riempiti
+ * ({@link #drawSeism});</li>
+ * <li>pick, dromocrone degli altri tiri, assi ed eventuale selezione.</li>
+ * </ol>
+ * <p>
+ * Zoom: {@link #amplitudeGain} è il guadagno di ampiezza globale,
+ * {@link #scaleX} la larghezza della vista rispetto al contenitore (vedi
+ * {@link #resized}) e {@link #scaleY} l'allungamento dell'asse dei tempi. Il
+ * primo click di zoom di ampiezza alza solo il guadagno, per mettere in
+ * evidenza i primi arrivi senza allargare la vista; i successivi aumentano
+ * insieme guadagno e larghezza (vedi {@link #zoomAmplitudeIn()}). Ogni traccia
+ * ha inoltre un proprio fattore di zoom ({@link ZoomTraceUtil#zoom_factor}).
+ * Qualunque sia il guadagno, una traccia non esce mai dal proprio canale: i
+ * valori oltre il limite vengono tagliati.
  *
  * @author user
  */
 public class TraceView extends javax.swing.JPanel {
+
+    /**
+     * Guadagno del primo click di zoom di ampiezza, applicato senza allargare la
+     * vista: amplifica i primi arrivi, deboli rispetto al massimo della traccia,
+     * tagliando i picchi piu' forti.
+     */
+    public static final double FIRST_CLICK_GAIN = 3.0;
+
+    /** Fattore applicato dai click successivi, a guadagno e larghezza insieme. */
+    public static final double AMPLITUDE_STEP = 1.2;
+
+    /**
+     * Fattore massimo sia per la larghezza della vista (click successivi al primo)
+     * sia per lo zoom della singola traccia. Oltre, quasi tutti i campioni sono
+     * tagliati e una vista cosi' larga diventa solo lenta.
+     */
+    public static final double MAX_AMPLITUDE_GAIN = 10.0;
 
     /**
      * Funzione per la palette viridis (5 punti, interpolazione lineare)
@@ -98,11 +136,23 @@ public class TraceView extends javax.swing.JPanel {
     }
 
     public APIObject obj = null;
-    // public JTraceDlg dlg_Trc;
+    /** Fattore di allungamento dell'asse dei tempi (zoom verticale). */
     public int scaleY = 1;
+    /**
+     * Larghezza della vista rispetto al contenitore, tra 1 e
+     * {@link #MAX_AMPLITUDE_GAIN}. Va modificata con {@link #zoomAmplitudeIn()} e
+     * {@link #resetAmplitude()}, che ridimensionano anche la vista.
+     */
     public double scaleX = 1.0;
+    /**
+     * Guadagno di ampiezza globale: 1 al massimo della traccia, poi
+     * {@link #FIRST_CLICK_GAIN} dopo il primo click e via via moltiplicato per
+     * {@link #AMPLITUDE_STEP}. Si modifica con gli stessi metodi di {@link #scaleX}.
+     */
+    public double amplitudeGain = 1.0;
+    /** Se vero, il click e il trascinamento del mouse modificano i pick. */
     private boolean unlocked = false;
-    public boolean avgMAX = false;
+    /** Margine orizzontale (pixel) prima del primo e dopo l'ultimo canale. */
     private int margine_X = 0;
     public boolean drawDromo = false;
     private Rule cView;
@@ -110,7 +160,11 @@ public class TraceView extends javax.swing.JPanel {
     private boolean selectionMode;
     private int selected_trace = 0;
 
-    // Campi per il caching della heatmap
+    // Cache della heatmap. Il calcolo di una heatmap richiede qualche secondo,
+    // quindi avviene su un thread in background e il risultato viene conservato
+    // per il tiro corrente e i due adiacenti, cosi' scorrendo i tiri e' gia' pronto.
+    // La chiave comprende tiro, colore di sfondo e dimensioni della vista
+    // (vedi heatmapKeyFor): una heatmap calcolata per altre dimensioni non vale.
     private static final int MAX_CACHED_HEATMAPS = 3;
     private final Map<String, BufferedImage> heatmapCache = new LinkedHashMap<String, BufferedImage>(16, 0.75f, true) {
         @Override
@@ -124,10 +178,11 @@ public class TraceView extends javax.swing.JPanel {
         thread.setDaemon(true);
         return thread;
     });
+    // Ultima heatmap disegnata e le condizioni in cui e' stata calcolata; la usa
+    // anche la lente per lo sfondo ingrandito.
     private BufferedImage cachedHeatmap = null;
     private int cachedWidth = -1;
     private int cachedHeight = -1;
-    private boolean heatmapDirty = true;
     private boolean previousIsWhite = false;
     private int cachedTraceIndex = -1;
 
@@ -166,7 +221,6 @@ public class TraceView extends javax.swing.JPanel {
             obj.fb = obj.TraceGroup.get(obj.trace_index);
             obj.tr = obj.fb.tr;
         }
-        heatmapDirty = true;
         repaint();
     }
 
@@ -215,6 +269,10 @@ public class TraceView extends javax.swing.JPanel {
         }
 
         g.drawImage(im, 0, 0, this);
+
+        if (magnifier != null && magnifier.isVisible()) {
+            magnifier.refresh();
+        }
 
         // TODO fix open project issue. The following code is a workaround
         TopComponent tc = WindowManager.getDefault().findTopComponent("MyViewerTopComponent");
@@ -283,6 +341,7 @@ public class TraceView extends javax.swing.JPanel {
     }// </editor-fold>//GEN-END:initComponents
 
     private void formMouseMoved(java.awt.event.MouseEvent evt) {// GEN-FIRST:event_formMouseMoved
+        updateMagnifier(evt);
         try {
             double stepCh = (this.getWidth() - (2 * margine_X)) / obj.tr.length;
             double stepT = (double) (this.getHeight()) / (double) (obj.tr[0].length);
@@ -388,7 +447,8 @@ public class TraceView extends javax.swing.JPanel {
         // TODO add your handling code here:
         time = 0;
         time = System.currentTimeMillis();
-        
+        updateMagnifier(evt);
+
         if (this.unlocked) {
             try {
                 // System.currentTimeMillis();
@@ -515,6 +575,7 @@ public class TraceView extends javax.swing.JPanel {
 
     private void formMouseDragged(java.awt.event.MouseEvent evt) {// GEN-FIRST:event_formMouseDragged
         // TODO add your handling code here:
+        updateMagnifier(evt);
 
         if (this.unlocked) {
 
@@ -733,153 +794,199 @@ public class TraceView extends javax.swing.JPanel {
         }
     }
 
+    /**
+     * Larghezza in pixel di un canale. La divisione e' intera di proposito: le
+     * stesse formule sono usate dal picking e dalla lente, e posizioni e canali
+     * devono coincidere al pixel.
+     */
+    private double channelWidth() {
+        return (this.getWidth() - 2 * margine_X) / obj.tr.length;
+    }
+
+    /**
+     * Livello di taglio di una traccia, nella sua unita' di misura: i valori che
+     * lo superano (in valore assoluto, dopo il fattore di zoom della traccia)
+     * vengono disegnati a mezzo canale dall'asse. Al guadagno 1 coincide con il
+     * massimo della traccia, quindi nulla viene tagliato; a ogni aumento del
+     * guadagno si abbassa nella stessa proporzione.
+     *
+     * @return il livello di taglio, oppure 0 per una traccia piatta
+     */
+    private double clipLevel(Trace t) {
+        double level = (t.getMaxValue() - t.media) / this.amplitudeGain;
+        return level > 0 ? level : 0;
+    }
+
+    /**
+     * Spostamento orizzontale, in pixel dall'asse della traccia, con cui si
+     * disegna il campione {@code v}. E' proporzionale al valore (tolta la media
+     * della traccia) e non supera mai mezzo canale, cosi' tracce vicine non si
+     * sovrappongono anche con guadagni alti.
+     *
+     * @param v      valore del campione
+     * @param media  valore medio della traccia, che corrisponde all'asse
+     * @param zf     fattore di zoom della singola traccia
+     * @param clip   livello di taglio ({@link #clipLevel}), maggiore di zero
+     * @param stepCh larghezza del canale in pixel
+     */
+    private static double traceOffset(double v, double media, double zf, double clip, double stepCh) {
+        double d = (v - media) * zf;
+        if (Math.abs(d) > clip) {
+            d = Math.copySign(clip, d);
+        }
+        return 0.5 * stepCh * d / clip;
+    }
+
+    /** Fattore di zoom della traccia j del tiro corrente (1 se non disponibile). */
+    private double traceZoom(ZoomTraceUtil[] zu, int j) {
+        return (zu != null && j < zu.length && zu[j] != null) ? zu[j].zoom_factor : 1.0;
+    }
+
+    /**
+     * Disegna la heatmap di sfondo e, sopra, le tracce del tiro corrente in
+     * modalita' wiggle: la curva di ogni traccia attorno al proprio asse
+     * verticale, con i lobi positivi (a destra dell'asse) riempiti.
+     */
     private void drawSeism(Graphics g) {
-        try {
-            // Disegna le tracce sismiche e la heatmap di sfondo
-            Path2D p = new Path2D.Double();
-            int x1i = 0, y1i = 0;
-            boolean mag = false;
-            if (obj.tr.length > 0) {
-                if (!is_white) {
-                    this.setForeground(Color.white);
+        if (obj == null || obj.tr == null || obj.tr.length == 0 || obj.tr[0].length < 2) {
+            return;
+        }
+        Graphics2D g2 = (Graphics2D) g;
+        draw_seism_heatmap(g2);
+
+        final int nTr = obj.tr.length;
+        final int nSamp = obj.tr[0].length;
+        final int h = this.getHeight();
+        final double stepT = (double) h / (double) nSamp;
+        final double stepCh = channelWidth();
+        final Color axisColor = is_white ? Color.DARK_GRAY : Color.LIGHT_GRAY;
+        final Color lineColor = is_white ? Color.BLACK : Color.WHITE;
+        final Color fillColor = is_white ? Color.DARK_GRAY : Color.LIGHT_GRAY;
+
+        ZoomTraceUtil[] zu = null;
+        if (obj.TraceGroup != null && obj.trace_index >= 0 && obj.trace_index < obj.TraceGroup.size()) {
+            zu = obj.TraceGroup.get(obj.trace_index).zoomTr;
+        }
+
+        Object oldAntialias = g2.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
+        Shape oldClip = g2.getClip();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setStroke(new BasicStroke(1f));
+
+        for (int j = 0; j < nTr; j++) {
+            Trace t = obj.tr[j];
+            double axisX = j * stepCh + stepCh / 2 + margine_X;
+
+            // Asse della traccia
+            g2.setColor(axisColor);
+            g2.draw(new Line2D.Double(axisX, 0, axisX, h));
+
+            double clip = clipLevel(t);
+            int n = Math.min(t.value.length, nSamp);
+            if (clip <= 0 || n < 2) {
+                continue; // traccia piatta o vuota: resta solo l'asse
+            }
+            double zf = traceZoom(zu, j);
+
+            // Curva della traccia, un vertice per campione
+            Path2D.Double curve = new Path2D.Double();
+            for (int i = 0; i < n; i++) {
+                double x = axisX + traceOffset(t.value[i], t.media, zf, clip, stepCh);
+                double y = i * stepT;
+                if (i == 0) {
+                    curve.moveTo(x, y);
                 } else {
-                    this.setForeground(Color.black);
-                }
-
-                Graphics2D g2 = (Graphics2D) g;
-                g2.setColor(Color.white);
-                draw_seism_heatmap(g); // Heatmap colorata di sfondo
-                for (int j = 0; j < obj.tr.length; j++) {
-                    double maxV;
-                    if (this.avgMAX) {
-                        maxV = obj.tr[j].getMediaAbs();
-                    } else {
-                        maxV = obj.tr[j].getMaxValue() - obj.tr[j].media;
-                    }
-
-                    double stepT = (double) (this.getHeight()) / (double) (obj.tr[0].length);
-                    double stepCh = (this.getWidth() - 2 * margine_X) / obj.tr.length;
-                    // stepV non usato
-                    if (!is_white) {
-                        g2.setColor(Color.lightGray);
-                    } else {
-                        g2.setColor(Color.DARK_GRAY);
-                    }
-                    g2.drawLine((int) ((((j) * stepCh) + stepCh / 2)) + margine_X, 0,
-                            (int) ((((j) * stepCh) + stepCh / 2)) + margine_X, this.getHeight());
-
-                    int x1 = 0;
-                    if (!this.avgMAX) {
-                        maxV = maxV / this.scaleX;
-                    }
-                    ZoomTraceUtil[] zu = obj.TraceGroup.get(obj.trace_index).zoomTr;
-                    for (int i = 0; i < obj.tr[0].length - 1; i++) {
-                        if (Math.abs(obj.tr[j].value[i] * zu[j].zoom_factor) < maxV) {
-                            x1 = (int) ((((j) * stepCh) + stepCh / 2)
-                                    + this.scaleX * 0.5 * (double) stepCh / (double) maxV * (obj.tr[j].value[i] - obj.tr[j].media) * zu[j].zoom_factor);
-                        } else {
-                            int s = (int) (Math.abs(obj.tr[j].value[i]) / obj.tr[j].value[i]);
-                            x1 = (int) ((((j) * stepCh) + stepCh / 2)
-                                    + s * this.scaleX * 0.5 * (double) stepCh / (double) maxV * (maxV - obj.tr[j].media));
-                        }
-
-                        int y1 = (int) (i * stepT);
-                        int x2, y2;
-                        if (Math.abs(obj.tr[j].value[i + 1] * zu[j].zoom_factor) < maxV) {
-                            x2 = (int) ((((j) * stepCh) + stepCh / 2) + this.scaleX * 0.5 * (double) stepCh / (double) maxV
-                                    * (obj.tr[j].value[i + 1] - obj.tr[j].media) * zu[j].zoom_factor);
-                        } else {
-                            int s = (int) (Math.abs(obj.tr[j].value[i]) / obj.tr[j].value[i]);
-                            x2 = (int) ((((j) * stepCh) + stepCh / 2)
-                                    + s * this.scaleX * 0.5 * (double) stepCh / (double) maxV * (maxV - obj.tr[j].media));
-                        }
-                        y2 = (int) ((i + 1) * stepT);
-
-                        if (!is_white) {
-                            g2.setColor(Color.white);
-                        } else {
-                            g2.setColor(Color.black);
-                        }
-                        g2.drawLine(x1 + margine_X, y1, x2 + margine_X, y2);
-
-                        // Gestione riempimento poligono (area positiva)
-                        if (obj.tr[j].value[i + 1] - obj.tr[j].media > 0) {
-                            if (!mag) {
-                                p = new Path2D.Double();
-                                if (x2 != x1) {
-                                    double m = (y2 * 1.0 - y1 * 1.0) / (x2 - x1);
-                                    double q = ((x2 * y1) - (x1 * y2)) / (x2 - x1);
-                                    double x = (((j) * stepCh) + stepCh / 2);
-                                    int y = (int) (m * x + q);
-                                    p.moveTo(x + margine_X, y);
-                                    x1i = (int) x;
-                                    y1i = y;
-                                } else {
-                                    p.moveTo(x1 + margine_X, y1);
-                                    x1i = (int) x1;
-                                    y1i = y1;
-                                }
-                                mag = true;
-                            } else {
-                                p.lineTo(x1 + margine_X, y1);
-                            }
-                            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                        } else {
-                            if (mag) {
-                                if (x2 != x1) {
-                                    double m = (y2 * 1.0 - y1 * 1.0) / (x2 - x1);
-                                    double q = ((x2 * y1) - (x1 * y2)) / (x2 - x1);
-                                    double x = (((j) * stepCh) + stepCh / 2);
-                                    int y = (int) (m * x + q);
-                                    p.lineTo(x + margine_X, y);
-                                }
-                                p.lineTo(x1i + margine_X, y1i);
-                                BufferedImage bi = new BufferedImage(5, 5, BufferedImage.TYPE_INT_RGB);
-                                Graphics2D big = bi.createGraphics();
-                                if (!is_white) {
-                                    big.setColor(Color.LIGHT_GRAY);
-                                } else {
-                                    big.setColor(Color.darkGray);
-                                }
-                                big.fillRect(0, 0, 5, 5);
-                                Rectangle r = new Rectangle(0, 0, 5, 5);
-                                g2.setPaint(new TexturePaint(bi, r));
-                                g2.draw(p);
-                                g2.fill(p);
-                                mag = false;
-                            }
-                        }
-                    }
-                    // Chiudi eventuale area positiva rimasta
-                    if (mag) {
-                        double x = (((j) * stepCh) + stepCh / 2);
-                        p.lineTo(x1 + margine_X, (int) ((obj.tr[0].length - 1) * stepT));
-                        p.lineTo(x1i + margine_X, y1i);
-                        BufferedImage bi = new BufferedImage(5, 5, BufferedImage.TYPE_INT_RGB);
-                        Graphics2D big = bi.createGraphics();
-                        if (!is_white) {
-                            big.setColor(Color.LIGHT_GRAY);
-                        } else {
-                            big.setColor(Color.darkGray);
-                        }
-                        big.fillRect(0, 0, 5, 5);
-                        Rectangle r = new Rectangle(0, 0, 5, 5);
-                        g2.setPaint(new TexturePaint(bi, r));
-                        g2.draw(p);
-                        g2.fill(p);
-                        mag = false;
-                    }
+                    curve.lineTo(x, y);
                 }
             }
-        } catch (Exception e) {
-            // Silenzia eventuali errori di disegno
+
+            // Lobi positivi: la curva chiusa sull'asse, riempita solo nella
+            // striscia a destra dell'asse (larga mezzo canale, quanto la curva)
+            Path2D.Double lobes = new Path2D.Double(curve);
+            lobes.lineTo(axisX, (n - 1) * stepT);
+            lobes.lineTo(axisX, 0);
+            lobes.closePath();
+            g2.setClip(oldClip);
+            g2.clip(new Rectangle2D.Double(axisX, 0, stepCh / 2 + 1, h));
+            g2.setColor(fillColor);
+            g2.fill(lobes);
+            g2.setClip(oldClip);
+
+            g2.setColor(lineColor);
+            g2.draw(curve);
         }
+
+        g2.setClip(oldClip);
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, oldAntialias);
     }
 
+    /**
+     * Un click di zoom di ampiezza.
+     * <ul>
+     * <li>Primo click: il guadagno passa a {@link #FIRST_CLICK_GAIN} e la vista
+     * resta larga com'e', per mettere in evidenza i primi arrivi.</li>
+     * <li>Click successivi: guadagno e larghezza della vista crescono insieme di
+     * {@link #AMPLITUDE_STEP}, finche' la larghezza arriva a
+     * {@link #MAX_AMPLITUDE_GAIN}; oltre, il click non ha effetto.</li>
+     * </ul>
+     */
+    public void zoomAmplitudeIn() {
+        if (amplitudeGain < FIRST_CLICK_GAIN) {
+            amplitudeGain = FIRST_CLICK_GAIN;
+            repaint(); // stesse dimensioni: la heatmap in cache resta valida
+            return;
+        }
+        double newScale = Math.min(MAX_AMPLITUDE_GAIN, scaleX * AMPLITUDE_STEP);
+        if (newScale <= scaleX) {
+            return; // larghezza massima raggiunta
+        }
+        amplitudeGain *= newScale / scaleX;
+        scaleX = newScale;
+        resized(getWidth(), getHeight());
+        repaint();
+    }
+
+    /** Riporta a 1 guadagno di ampiezza e larghezza della vista. */
+    public void resetAmplitude() {
+        amplitudeGain = 1.0;
+        scaleX = 1.0;
+        resized(getWidth(), getHeight());
+        repaint();
+    }
+
+    /**
+     * Moltiplica per {@code factor} il fattore di zoom delle tracce selezionate
+     * del tiro corrente, entro [1/{@link #MAX_AMPLITUDE_GAIN},
+     * {@link #MAX_AMPLITUDE_GAIN}].
+     */
+    public void zoomSelectedTraces(double factor) {
+        if (obj == null || obj.TraceGroup == null || obj.trace_index < 0
+                || obj.trace_index >= obj.TraceGroup.size()) {
+            return;
+        }
+        ZoomTraceUtil[] zu = obj.TraceGroup.get(obj.trace_index).zoomTr;
+        if (zu == null) {
+            return;
+        }
+        for (ZoomTraceUtil z : zu) {
+            if (z != null && z.is_selected) {
+                z.zoom_factor = Math.max(1.0 / MAX_AMPLITUDE_GAIN,
+                        Math.min(MAX_AMPLITUDE_GAIN, z.zoom_factor * factor));
+            }
+        }
+        repaint();
+    }
+
+    /** Chiave della cache: tiro, colore di sfondo e dimensioni della vista. */
     private String heatmapKeyFor(int traceIndex) {
-        return traceIndex + ":" + (is_white ? "white" : "black");
+        return traceIndex + ":" + (is_white ? "white" : "black") + ":" + getWidth() + "x" + getHeight();
     }
 
+    /**
+     * Avvia in background il calcolo delle heatmap mancanti per il tiro corrente
+     * e per i due adiacenti. Quando quella del tiro corrente e' pronta, la vista
+     * viene ridisegnata.
+     */
     private void scheduleAdjacentHeatmaps() {
         if (obj == null || obj.TraceGroup == null || obj.TraceGroup.isEmpty() || obj.tr == null || obj.tr.length == 0) {
             return;
@@ -909,6 +1016,10 @@ public class TraceView extends javax.swing.JPanel {
             final boolean whiteMode = is_white;
             heatmapExecutor.submit(() -> {
                 try {
+                    // durante un resize si accodano piu' dimensioni: calcola solo quella attuale
+                    if (width != getWidth() || height != getHeight()) {
+                        return;
+                    }
                     BufferedImage rendered = buildHeatmapImage(snapshot, targetIndex, width, height, whiteMode);
                     if (rendered != null) {
                         synchronized (heatmapCache) {
@@ -920,7 +1031,6 @@ public class TraceView extends javax.swing.JPanel {
                                 cachedWidth = width;
                                 cachedHeight = height;
                                 cachedTraceIndex = targetIndex;
-                                heatmapDirty = false;
                                 repaint();
                             });
                         }
@@ -932,6 +1042,15 @@ public class TraceView extends javax.swing.JPanel {
         }
     }
 
+    /**
+     * Calcola la heatmap di un tiro: ogni pixel ha il colore (palette viridis) del
+     * valore interpolato con pesi inversi al quadrato della distanza dai campioni
+     * vicini delle due tracce che lo circondano. Le tracce sono normalizzate sul
+     * proprio massimo, quindi la heatmap non dipende dal guadagno di ampiezza.
+     * Gira su un thread in background: legge solo i dati, non lo stato della vista.
+     *
+     * @return l'immagine, oppure null se i dati o le dimensioni non lo permettono
+     */
     private BufferedImage buildHeatmapImage(APIObject targetObj, int traceIndex, int w, int h, boolean whiteMode) {
         if (targetObj == null || targetObj.TraceGroup == null || targetObj.TraceGroup.isEmpty() || traceIndex < 0 || traceIndex >= targetObj.TraceGroup.size()) {
             return null;
@@ -960,7 +1079,7 @@ public class TraceView extends javax.swing.JPanel {
 
         List<List<double[]>> tracePoints = new ArrayList<>();
         for (int j = 0; j < targetTraces.length; j++) {
-            double maxV = this.avgMAX ? targetTraces[j].getMediaAbs() : targetTraces[j].getMaxValue() - targetTraces[j].media;
+            double maxV = targetTraces[j].getMaxValue() - targetTraces[j].media;
             if (maxV <= 0.0) {
                 maxV = 1.0;
             }
@@ -974,8 +1093,10 @@ public class TraceView extends javax.swing.JPanel {
             tracePoints.add(points);
         }
 
+        // Estremi dei valori normalizzati, per la scala dei colori.
+        // (Double.MIN_VALUE e' il piu' piccolo numero positivo, non il piu' negativo.)
         double minVal = Double.MAX_VALUE;
-        double maxVal = Double.MIN_VALUE;
+        double maxVal = -Double.MAX_VALUE;
         for (List<double[]> pts : tracePoints) {
             for (double[] point : pts) {
                 if (point[2] < minVal) minVal = point[2];
@@ -1037,9 +1158,14 @@ public class TraceView extends javax.swing.JPanel {
         return heatmapImage;
     }
 
+    /**
+     * Disegna la heatmap colorata del tiro corrente. Se non e' ancora pronta per le
+     * dimensioni attuali, ne avvia il calcolo e intanto mostra quella di un tiro
+     * adiacente con le stesse dimensioni, oppure lo sfondo pieno. La palette viridis
+     * e' adattata allo sfondo: piu' chiara e meno satura su bianco, semitrasparente
+     * su nero.
+     */
     void draw_seism_heatmap(Graphics g) {
-        // Disegna la heatmap colorata delle tracce sismiche.
-        // La palette viridis viene adattata: su sfondo chiaro la mappa è più chiara e meno satura, su scuro più satura.
         if (obj == null || obj.tr == null || obj.tr.length <= 0) {
             return;
         }
@@ -1059,7 +1185,6 @@ public class TraceView extends javax.swing.JPanel {
             cachedWidth = w;
             cachedHeight = h;
             cachedTraceIndex = obj.trace_index;
-            heatmapDirty = false;
             previousIsWhite = is_white;
             g.drawImage(currentHeatmap, 0, 0, null);
             return;
@@ -1109,8 +1234,16 @@ public class TraceView extends javax.swing.JPanel {
     return Color.getHSBColor(hsb[0], hsb[1], hsb[2]);
     }
 
-public void resized(int w, int h) {
-
+    /**
+     * Adatta la vista allo spazio del contenitore: la larghezza e' moltiplicata
+     * per il guadagno di ampiezza e l'altezza per lo zoom dei tempi, cosi' la
+     * vista si allarga zoomando e si scorre nel pannello. I parametri sono
+     * ignorati: le dimensioni di riferimento sono quelle del contenitore.
+     */
+    public void resized(int w, int h) {
+        if (this.getParent() == null) {
+            return; // non ancora inserita nell'interfaccia
+        }
         w = this.getParent().getWidth();
         h = this.getParent().getHeight();
 
@@ -1118,7 +1251,6 @@ public void resized(int w, int h) {
         rView.setPreferredHeight(h * scaleY);
         cView.setPreferredWidth((int) (w * scaleX));
         this.setSize(new Dimension((int) (w * scaleX), h * scaleY));
-        heatmapDirty = true;
         this.invalidate();
     }
 
@@ -1265,6 +1397,211 @@ public void resized(int w, int h) {
         unlocked = selected; // To change body of generated methods, choose Tools | Templates.
     }
 
+    private PickMagnifier magnifier;
+
+    /**
+     * Collega (o scollega, con null) la lente per il picking a questa vista. La
+     * lente e' unica e appartiene alla sidebar: segue l'editor attivo.
+     */
+    public void setMagnifier(PickMagnifier m) {
+        if (magnifier != null && magnifier != m) {
+            magnifier.setPainter(null);
+        }
+        magnifier = m;
+        if (m != null) {
+            // Niente residui della vista precedente: il frame valido arriva dal repaint
+            m.clear();
+            m.setPainter(this::paintLens);
+            repaint();
+        }
+    }
+
+    @Override
+    public void removeNotify() {
+        if (magnifier != null) {
+            magnifier.setPainter(null);
+            magnifier.clear();
+            magnifier = null;
+        }
+        super.removeNotify();
+    }
+
+    /**
+     * Disegno della lente: ridisegna dai campioni l'area attorno a (cx, cy), invece
+     * di ingrandire il bitmap della vista. Ogni traccia e' ricostruita con
+     * un'interpolazione sinc (finestra di Lanczos), adatta a un segnale campionato, e
+     * disegnata in coordinate decimali con antialiasing; a ingrandimenti alti
+     * compaiono anche i campioni reali. Ampiezza e taglio sono calcolati con
+     * {@link #traceOffset}, come in drawSeism, cosi' la lente mostra la stessa
+     * traccia della vista.
+     */
+    private void paintLens(Graphics2D g2, double cx, double cy, double zoom, int w, int h) {
+        if (obj == null || obj.tr == null || obj.tr.length == 0 || obj.TraceGroup == null) {
+            return;
+        }
+        final boolean white = is_white;
+        final int nTr = obj.tr.length;
+        final int nSamp = obj.tr[0].length;
+        final double stepT = (double) this.getHeight() / (double) nSamp;
+        final double stepCh = channelWidth();
+        final double halfW = w / (2 * zoom);
+        final double halfH = h / (2 * zoom);
+
+        g2.setColor(white ? Color.WHITE : Color.BLACK);
+        g2.fillRect(0, 0, w, h);
+
+        // Sfondo: la heatmap gia' calcolata per la vista, ingrandita
+        BufferedImage hm = cachedHeatmap;
+        if (hm != null && cachedWidth == this.getWidth() && cachedHeight == this.getHeight()) {
+            double sx1 = Math.max(0, cx - halfW);
+            double sy1 = Math.max(0, cy - halfH);
+            double sx2 = Math.min(hm.getWidth(), cx + halfW);
+            double sy2 = Math.min(hm.getHeight(), cy + halfH);
+            if (sx2 > sx1 && sy2 > sy1) {
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                g2.drawImage(hm,
+                        (int) Math.round((sx1 - cx) * zoom + w / 2.0), (int) Math.round((sy1 - cy) * zoom + h / 2.0),
+                        (int) Math.round((sx2 - cx) * zoom + w / 2.0), (int) Math.round((sy2 - cy) * zoom + h / 2.0),
+                        (int) Math.floor(sx1), (int) Math.floor(sy1), (int) Math.ceil(sx2), (int) Math.ceil(sy2), null);
+            }
+        }
+
+        ZoomTraceUtil[] zu = obj.TraceGroup.get(obj.trace_index).zoomTr;
+        // campioni da considerare: l'intervallo visibile piu' un margine per il kernel
+        final int i0 = Math.max(0, (int) Math.floor((cy - halfH) / stepT) - 3);
+        final int i1 = Math.min(nSamp - 1, (int) Math.ceil((cy + halfH) / stepT) + 3);
+        // punti per campione: un tratto ogni ~3 pixel di lente, cosi' la curva risulta liscia
+        final int sub = (int) Math.max(1, Math.min(32, Math.ceil(stepT * zoom / 3.0)));
+        final boolean showSamples = stepT * zoom >= 7;
+        // una traccia resta entro mezzo canale dal suo asse (vedi traceOffset)
+        final double margin = stepCh;
+        final Color axisColor = white ? Color.DARK_GRAY : Color.lightGray;
+        final Color lineColor = white ? Color.BLACK : Color.WHITE;
+        final Color fillColor = white ? Color.DARK_GRAY : Color.LIGHT_GRAY;
+        final Color dotColor = white ? new Color(0, 90, 200) : new Color(80, 200, 255);
+        final BasicStroke lineStroke = new BasicStroke(1.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+
+        for (int j = 0; j < nTr; j++) {
+            double xc = j * stepCh + stepCh / 2 + margine_X;
+            if (xc + margin < cx - halfW || xc - margin > cx + halfW) {
+                continue;
+            }
+            Trace t = obj.tr[j];
+            int n = Math.min(t.value.length, nSamp);
+            if (n < 2 || i1 <= i0) {
+                continue;
+            }
+            double clip = clipLevel(t);
+            if (clip <= 0) {
+                continue;
+            }
+            double zf = traceZoom(zu, j);
+            double axisX = (xc - cx) * zoom + w / 2.0;
+
+            g2.setStroke(new BasicStroke(1f));
+            g2.setColor(axisColor);
+            g2.draw(new Line2D.Double(axisX, 0, axisX, h));
+
+            Path2D.Double curve = new Path2D.Double();
+            double firstY = 0, lastY = 0;
+            int steps = (i1 - i0) * sub;
+            for (int k = 0; k <= steps; k++) {
+                double pos = i0 + (double) k / sub;
+                double v = lanczosInterp(t.value, n, pos);
+                double sx = (xc + traceOffset(v, t.media, zf, clip, stepCh) - cx) * zoom + w / 2.0;
+                double sy = (pos * stepT - cy) * zoom + h / 2.0;
+                if (k == 0) {
+                    curve.moveTo(sx, sy);
+                    firstY = sy;
+                } else {
+                    curve.lineTo(sx, sy);
+                }
+                lastY = sy;
+            }
+
+            // Lobi positivi: poligono chiuso sull'asse, ritagliato al semipiano destro
+            Path2D.Double lobes = new Path2D.Double(curve);
+            lobes.lineTo(axisX, lastY);
+            lobes.lineTo(axisX, firstY);
+            lobes.closePath();
+            Shape oldClip = g2.getClip();
+            g2.clip(new Rectangle2D.Double(axisX, 0, w, h));
+            g2.setColor(fillColor);
+            g2.fill(lobes);
+            g2.setClip(oldClip);
+
+            g2.setStroke(lineStroke);
+            g2.setColor(lineColor);
+            g2.draw(curve);
+
+            if (showSamples) {
+                g2.setColor(dotColor);
+                for (int i = Math.max(i0, 0); i <= Math.min(i1, n - 1); i++) {
+                    double sx = (xc + traceOffset(t.value[i], t.media, zf, clip, stepCh) - cx) * zoom + w / 2.0;
+                    double sy = (i * stepT - cy) * zoom + h / 2.0;
+                    g2.fill(new java.awt.geom.Ellipse2D.Double(sx - 2.5, sy - 2.5, 5, 5));
+                }
+            }
+        }
+
+        // Pick correnti, con le stesse posizioni usate da drawPick
+        try {
+            g2.setStroke(new BasicStroke(2f));
+            for (int j = 0; j < nTr; j++) {
+                double xc = j * stepCh + stepCh / 2 + margine_X;
+                double y = obj.fb.fb[j].time / 1000 * stepT / obj.tr[0].sampleInterval;
+                double sy = (y - cy) * zoom + h / 2.0;
+                double sx1 = (xc - stepCh / 3 - cx) * zoom + w / 2.0;
+                double sx2 = (xc + stepCh / 3 - cx) * zoom + w / 2.0;
+                g2.setColor(obj.fb.fb[j].enabled ? Color.red : Color.DARK_GRAY);
+                g2.draw(new Line2D.Double(sx1, sy, sx2, sy));
+            }
+        } catch (Exception ex) {
+            // nessun pick disponibile
+        }
+    }
+
+    /** Valore del segnale in posizione frazionaria pos, con kernel di Lanczos (a = 3). */
+    private static double lanczosInterp(double[] v, int n, double pos) {
+        int base = (int) Math.floor(pos);
+        if (pos == base) {
+            return v[Math.max(0, Math.min(n - 1, base))];
+        }
+        double sum = 0, wsum = 0;
+        for (int k = base - 2; k <= base + 3; k++) {
+            double x = pos - k;
+            double px = Math.PI * x;
+            double wt = 3 * Math.sin(px) * Math.sin(px / 3) / (px * px);
+            sum += v[Math.max(0, Math.min(n - 1, k))] * wt;
+            wsum += wt;
+        }
+        return sum / wsum;
+    }
+
+    /**
+     * Aggiorna la lente con la posizione del mouse. Canale e tempo sono calcolati
+     * con le stesse formule usate per il picking, cosi' l'etichetta coincide con
+     * il valore che verra' effettivamente scritto.
+     */
+    private void updateMagnifier(java.awt.event.MouseEvent evt) {
+        if (magnifier == null || !magnifier.isVisible()) {
+            return;
+        }
+        String info = null;
+        try {
+            double stepCh = (this.getWidth() - (2 * margine_X)) / obj.tr.length;
+            double stepT = (double) (this.getHeight()) / (double) (obj.tr[0].length);
+            if (evt.getX() > margine_X && evt.getX() < (margine_X + (this.getWidth() - (2 * margine_X)))) {
+                int ch = (int) ((evt.getX() - margine_X) / stepCh);
+                double ms = (evt.getY() / stepT) * obj.tr[0].sampleInterval * 1000;
+                info = String.format("Canale %d  tempo %.2f ms", ch, ms);
+            }
+        } catch (Exception ex) {
+            // nessun dato caricato: la lente mostra solo l'immagine
+        }
+        magnifier.setCenter(evt.getPoint(), info);
+    }
+
     FirstBrakeList ArrFB;
     Indagine proj;
 
@@ -1311,7 +1648,7 @@ public void resized(int w, int h) {
                                 p.lineTo(x1, y1);
                             }
                             // g2.drawLine(x1, y1, x2, y2);
-                            g2.drawRect((int) (x1 - 3), y1 - 3, 6, 6);
+                            g2.drawRect(x1 - 3, y1 - 3, 6, 6);
                             g2.draw(p);
                         }
                     }

@@ -8,6 +8,7 @@ package it.vs30.sidebar;
 import java.awt.Color;
 import java.awt.Font;
 import javax.swing.border.LineBorder;
+import it.vs30.myeditor.PickMagnifier;
 import it.vs30.myeditor.TraceView;
 import it.vs30.smartRefract.utils.ZoomTraceUtil;
 import it.vs30.welcome.welcomeTopComponent;
@@ -30,44 +31,32 @@ import javax.swing.border.LineBorder;
 
 public class trace_tools extends javax.swing.JPanel {
 
-    // Evidenzia il tool attivo nella toolbar
-    private void highlightActiveTool(javax.swing.AbstractButton activeButton) {
+    // Stile dei pulsanti a levetta: il colore di sfondo indica lo stato attivo
+    private static final Color TOOL_ON_LOCK = new Color(255, 240, 160);   // giallo: sblocco attivo
+    private static final Color TOOL_ON = new Color(200, 235, 200);        // verde: modalita' attiva
+    private static final Color TOOL_BORDER_ON = new Color(110, 170, 110);
+    private static final Color TOOL_BORDER_OFF = new Color(210, 210, 210);
+
+    // Riallinea lo stile dei pulsanti a levetta allo stato di selezione
+    private void refreshToolStyles() {
         javax.swing.JToggleButton[] toggleButtons = {
-            jToggleButton1, jToggleButton2
+            jToggleButton1, jToggleButton2, jToggleButtonLens
         };
         for (javax.swing.JToggleButton btn : toggleButtons) {
-            if (btn == null) continue;
-            // Se il toggle è selezionato, mantieni un colore di sfondo diverso
+            if (btn == null) {
+                continue;
+            }
             if (btn.isSelected()) {
-                if (btn == jToggleButton1) {
-                    // Lucchetto: nessun colore se chiuso, giallo chiaro se aperto
-                    if (btn.isSelected()) {
-                        // chiuso: nessun colore
-                        btn.setBackground(null);
-                    } else {
-                        btn.setBackground(new Color(255, 255, 180)); // giallo chiaro (unlock)
-                    }
-                } else {
-                    btn.setBackground(new Color(200, 255, 200)); // verde chiaro
-                }
-                btn.setForeground(Color.BLACK);
+                btn.setBackground(btn == jToggleButton1 ? TOOL_ON_LOCK : TOOL_ON);
+                btn.setBorder(new LineBorder(TOOL_BORDER_ON, 2, true));
                 btn.setFont(btn.getFont().deriveFont(Font.BOLD));
-                btn.setBorder(new LineBorder(new Color(120, 180, 120), 2, true));
-                btn.setOpaque(true);
-            } else if (btn == activeButton) {
-                // Evidenziazione temporanea più leggera
-                btn.setBackground(new Color(220, 240, 220)); // verde molto tenue
-                btn.setForeground(Color.BLACK);
-                btn.setFont(btn.getFont().deriveFont(Font.BOLD));
-                btn.setBorder(new LineBorder(new Color(120, 180, 120), 2, true));
-                btn.setOpaque(true);
             } else {
                 btn.setBackground(null);
-                btn.setForeground(Color.BLACK);
+                btn.setBorder(new LineBorder(TOOL_BORDER_OFF, 1, true));
                 btn.setFont(btn.getFont().deriveFont(Font.PLAIN));
-                btn.setBorder(new LineBorder(new Color(200, 200, 200), 1, true));
-                btn.setOpaque(true);
             }
+            btn.setForeground(Color.BLACK);
+            btn.setOpaque(true);
         }
     }
 
@@ -110,6 +99,7 @@ public class trace_tools extends javax.swing.JPanel {
         jButton3 = new javax.swing.JButton();
         jToggleButton2 = new javax.swing.JToggleButton();
         jButton1 = new javax.swing.JButton();
+        jToggleButtonLens = new javax.swing.JToggleButton();
 
         setMaximumSize(new java.awt.Dimension(200, 32767));
         setMinimumSize(new java.awt.Dimension(160, 363));
@@ -224,6 +214,19 @@ public class trace_tools extends javax.swing.JPanel {
             }
         });
 
+        jToggleButtonLens.setIcon(new javax.swing.ImageIcon(getClass().getResource("/it/vs30/sidebar/lens_36.png"))); // NOI18N
+        jToggleButtonLens.setToolTipText(org.openide.util.NbBundle.getMessage(trace_tools.class, "trace_tools.jToggleButtonLens.toolTipText")); // NOI18N
+        jToggleButtonLens.setHorizontalTextPosition(javax.swing.SwingConstants.CENTER);
+        jToggleButtonLens.setMaximumSize(new java.awt.Dimension(65, 65));
+        jToggleButtonLens.setMinimumSize(new java.awt.Dimension(65, 65));
+        jToggleButtonLens.setPreferredSize(new java.awt.Dimension(65, 65));
+        jToggleButtonLens.setRolloverEnabled(false);
+        jToggleButtonLens.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                jToggleButtonLensActionPerformed(evt);
+            }
+        });
+
         javax.swing.GroupLayout layout = new javax.swing.GroupLayout(this);
         this.setLayout(layout);
         layout.setHorizontalGroup(
@@ -237,6 +240,7 @@ public class trace_tools extends javax.swing.JPanel {
                             .addComponent(jButton3, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, 0, Short.MAX_VALUE)
                             .addComponent(jToggleButton1, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                             .addComponent(jToggleButton2, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                            .addComponent(jToggleButtonLens, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
                             .addComponent(jButton10, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, 0, Short.MAX_VALUE))
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                         .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING, false)
@@ -273,6 +277,8 @@ public class trace_tools extends javax.swing.JPanel {
                 .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addComponent(jToggleButton2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                     .addComponent(jButton1, javax.swing.GroupLayout.PREFERRED_SIZE, 65, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(jToggleButtonLens, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addGap(18, 18, 18)
                 .addComponent(jButton5, javax.swing.GroupLayout.PREFERRED_SIZE, 29, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
@@ -280,14 +286,14 @@ public class trace_tools extends javax.swing.JPanel {
     }// </editor-fold>//GEN-END:initComponents
 
     private void jToggleButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jToggleButton1ActionPerformed
-        highlightActiveTool(jToggleButton1);
+        refreshToolStyles();
         Tv.setLock(this.jToggleButton1.isSelected());
         // Aggiorna evidenziazione anche se perde il focus
-        highlightActiveTool(jToggleButton1);
+        refreshToolStyles();
     }//GEN-LAST:event_jToggleButton1ActionPerformed
 
     private void jButton8ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton8ActionPerformed
-    highlightActiveTool(jButton8);
+    refreshToolStyles();
         Tv.is_white = !Tv.is_white;
         Tv.obj.is_white = !Tv.obj.is_white;
         if (Tv.is_white) {
@@ -310,77 +316,48 @@ public class trace_tools extends javax.swing.JPanel {
 
     }//GEN-LAST:event_jButton8ActionPerformed
 
+    /**
+     * Zoom out di ampiezza: in modalita' selezione riduce di un passo il guadagno
+     * delle tracce selezionate, altrimenti riporta a 1 il guadagno globale.
+     */
     private void jButton7ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton7ActionPerformed
-    highlightActiveTool(jButton7);
+        refreshToolStyles();
         if (Tv.getSelectionMode()) {
-            FirstBrakeList fb_element = Tv.obj.TraceGroup.get(Tv.obj.trace_index);
-            for (ZoomTraceUtil zu : fb_element.zoomTr) {
-                if (zu.is_selected) {
-                    zu.zoom_factor = zu.zoom_factor / 1.2;
-                }
-
-            }
-
+            Tv.zoomSelectedTraces(1 / TraceView.AMPLITUDE_STEP);
         } else {
-
-            Tv.scaleX = 1;
-            Tv.resized(Tv.getWidth(), Tv.getHeight());
-
-            Tv.avgMAX = false;
-//        this.setVisible(false);
-           // Tv.undo();
-            
+            Tv.resetAmplitude();
         }
-        Tv.repaint();
-        Tv.invalidate();
-        // TODO add your handling code here:
     }//GEN-LAST:event_jButton7ActionPerformed
 
     private void jButton10ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton10ActionPerformed
-    highlightActiveTool(jButton10);
+    refreshToolStyles();
         // TODO add your handling code here:
         Tv.drawDromo = !Tv.drawDromo;
         Tv.repaint();
     }//GEN-LAST:event_jButton10ActionPerformed
 
     private void jButton5ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton5ActionPerformed
-    highlightActiveTool(jButton5);
+    refreshToolStyles();
         // TODO add your handling code here:
         Tv.undo();
     }//GEN-LAST:event_jButton5ActionPerformed
 
+    /**
+     * Zoom in di ampiezza: in modalita' selezione aumenta di un passo il guadagno
+     * delle tracce selezionate, altrimenti quello globale. I limiti sono applicati
+     * dalla vista (TraceView.MAX_AMPLITUDE_GAIN).
+     */
     private void jButton6ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton6ActionPerformed
-    highlightActiveTool(jButton6);
-        // TODO add your handling code here:
-
+        refreshToolStyles();
         if (Tv.getSelectionMode()) {
-            FirstBrakeList fb_element = Tv.obj.TraceGroup.get(Tv.obj.trace_index);
-            for (ZoomTraceUtil zu : fb_element.zoomTr) {
-                if (zu.is_selected) {
-                    zu.zoom_factor = zu.zoom_factor * 1.2;
-                }
-
-            }
-
+            Tv.zoomSelectedTraces(TraceView.AMPLITUDE_STEP);
         } else {
-            if (Tv.avgMAX == false && Tv.scaleX == 1) {
-                Tv.avgMAX = true;
-            } else {
-
-                Tv.avgMAX = false;
-                Tv.scaleX = Tv.scaleX * 1.2;
-            }
+            Tv.zoomAmplitudeIn();
         }
-        //this.setVisible(false);
-        Tv.resized(Tv.getWidth(), Tv.getHeight());
-
-        // Tv.undo();
-        Tv.repaint();
-        Tv.invalidate();
     }//GEN-LAST:event_jButton6ActionPerformed
 
     private void zoom_timein_ButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_zoom_timein_ButtonActionPerformed
-    highlightActiveTool(zoom_timein_Button);
+    refreshToolStyles();
         // TODO add your handling code here:
         Tv.scaleY = (Tv.scaleY * 2);
         Tv.resized(Tv.getWidth(), Tv.getHeight());
@@ -389,7 +366,7 @@ public class trace_tools extends javax.swing.JPanel {
     }//GEN-LAST:event_zoom_timein_ButtonActionPerformed
 
     private void jButton4ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton4ActionPerformed
-    highlightActiveTool(jButton4);
+    refreshToolStyles();
         
         welcomeTopComponent welcomeTC = (welcomeTopComponent) WindowManager.getDefault()
                 .findTopComponent("welcomeTopComponent");
@@ -401,7 +378,7 @@ public class trace_tools extends javax.swing.JPanel {
     }//GEN-LAST:event_jButton4ActionPerformed
 
     private void jButton3ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton3ActionPerformed
-    highlightActiveTool(jButton3);
+    refreshToolStyles();
         // TODO add your handling code here:
         Tv.scaleY = (1);
         Tv.resized(Tv.getWidth(), Tv.getHeight());
@@ -410,20 +387,72 @@ public class trace_tools extends javax.swing.JPanel {
     }//GEN-LAST:event_jButton3ActionPerformed
 
     public void setTraceView(TraceView m_tv) {
+        TraceView old = Tv;
         Tv = m_tv;
+        // Cambio di editor: la lente, se attiva, passa alla nuova vista
+        if (lens != null && old != Tv) {
+            if (old != null) {
+                old.setMagnifier(null);
+            }
+            if (jToggleButtonLens.isSelected() && Tv != null) {
+                Tv.setMagnifier(lens);
+            }
+        }
+    }
+
+    private PickMagnifier lens;
+
+    private void jToggleButtonLensActionPerformed(java.awt.event.ActionEvent evt) {
+        if (jToggleButtonLens.isSelected() && Tv != null) {
+            showLens();
+        } else {
+            jToggleButtonLens.setSelected(false);
+            hideLens();
+        }
+        refreshToolStyles();
+    }
+
+    private void showLens() {
+        if (lens == null) {
+            java.awt.Window w = javax.swing.SwingUtilities.getWindowAncestor(this);
+            lens = new PickMagnifier(w);
+            if (w != null) {
+                // Posizione iniziale: angolo in alto a destra della finestra principale
+                lens.setLocation(w.getX() + w.getWidth() - lens.getWidth() - 20, w.getY() + 80);
+            }
+            // Chiusura dalla X della lente: riallinea il pulsante e scollega la vista
+            lens.setOnClosed(() -> {
+                jToggleButtonLens.setSelected(false);
+                refreshToolStyles();
+                if (Tv != null) {
+                    Tv.setMagnifier(null);
+                }
+            });
+        }
+        Tv.setMagnifier(lens);
+        lens.setVisible(true);
+    }
+
+    private void hideLens() {
+        if (lens != null) {
+            lens.setVisible(false);
+        }
+        if (Tv != null) {
+            Tv.setMagnifier(null);
+        }
     }
 
     private void jToggleButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jToggleButton2ActionPerformed
-        highlightActiveTool(jToggleButton2);
+        refreshToolStyles();
         Tv.setSelectionMode(jToggleButton2.isSelected());
         Tv.repaint();
         Tv.invalidate();
         // Aggiorna evidenziazione anche se perde il focus
-        highlightActiveTool(jToggleButton2);
+        refreshToolStyles();
     }//GEN-LAST:event_jToggleButton2ActionPerformed
 
     private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
-    highlightActiveTool(jButton1);
+    refreshToolStyles();
         // TODO add your handling code here:
         if (Tv.getSelectionMode()) {
             FirstBrakeList fb_element = Tv.obj.TraceGroup.get(Tv.obj.trace_index);
@@ -452,6 +481,7 @@ public class trace_tools extends javax.swing.JPanel {
     private javax.swing.JButton jButton8;
     private javax.swing.JToggleButton jToggleButton1;
     private javax.swing.JToggleButton jToggleButton2;
+    private javax.swing.JToggleButton jToggleButtonLens;
     private javax.swing.JButton zoom_timein_Button;
     // End of variables declaration//GEN-END:variables
 

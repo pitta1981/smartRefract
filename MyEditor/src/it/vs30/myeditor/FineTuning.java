@@ -192,6 +192,7 @@ public class FineTuning extends javax.swing.JDialog {
         auto_phantom_layer1 = new javax.swing.JRadioButton();
         jCheckBox2 = new javax.swing.JCheckBox();
         jRadioButton6 = new javax.swing.JRadioButton();
+        jointPhantom_CheckBox = new javax.swing.JCheckBox();
         jLabel1 = new javax.swing.JLabel();
         jLabel3 = new javax.swing.JLabel();
         jPanel8 = new javax.swing.JPanel();
@@ -269,7 +270,7 @@ public class FineTuning extends javax.swing.JDialog {
         jPanel6.setBorder(javax.swing.BorderFactory.createTitledBorder(org.openide.util.NbBundle.getMessage(FineTuning.class, "FineTuning.jPanel6.border.title"))); // NOI18N
         jPanel6.setMinimumSize(new java.awt.Dimension(0, 0));
         jPanel6.setName("Automatic phantoming"); // NOI18N
-        jPanel6.setPreferredSize(new java.awt.Dimension(240, 69));
+        jPanel6.setPreferredSize(new java.awt.Dimension(240, 95));
 
         org.openide.awt.Mnemonics.setLocalizedText(l1_automatic_visible_CheckBox, org.openide.util.NbBundle.getMessage(FineTuning.class, "FineTuning.l1_automatic_visible_CheckBox.text")); // NOI18N
         l1_automatic_visible_CheckBox.addItemListener(new java.awt.event.ItemListener() {
@@ -298,6 +299,14 @@ public class FineTuning extends javax.swing.JDialog {
         jRadioButton6.setSelected(true);
         org.openide.awt.Mnemonics.setLocalizedText(jRadioButton6, org.openide.util.NbBundle.getMessage(FineTuning.class, "FineTuning.jRadioButton6.text")); // NOI18N
 
+        org.openide.awt.Mnemonics.setLocalizedText(jointPhantom_CheckBox, org.openide.util.NbBundle.getMessage(FineTuning.class, "FineTuning.jointPhantom_CheckBox.text")); // NOI18N
+        jointPhantom_CheckBox.setToolTipText(org.openide.util.NbBundle.getMessage(FineTuning.class, "FineTuning.jointPhantom_CheckBox.toolTipText")); // NOI18N
+        jointPhantom_CheckBox.addItemListener(new java.awt.event.ItemListener() {
+            public void itemStateChanged(java.awt.event.ItemEvent evt) {
+                jointPhantom_CheckBoxItemStateChanged(evt);
+            }
+        });
+
         org.openide.awt.Mnemonics.setLocalizedText(jLabel1, org.openide.util.NbBundle.getMessage(FineTuning.class, "FineTuning.jLabel1.text")); // NOI18N
 
         org.openide.awt.Mnemonics.setLocalizedText(jLabel3, org.openide.util.NbBundle.getMessage(FineTuning.class, "FineTuning.jLabel3.text")); // NOI18N
@@ -319,7 +328,8 @@ public class FineTuning extends javax.swing.JDialog {
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
                         .addComponent(l1_automatic_visible_CheckBox)
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
-                        .addComponent(auto_phantom_layer1)))
+                        .addComponent(auto_phantom_layer1))
+                    .addComponent(jointPhantom_CheckBox))
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
         jPanel6Layout.setVerticalGroup(
@@ -334,6 +344,8 @@ public class FineTuning extends javax.swing.JDialog {
                     .addComponent(jCheckBox2)
                     .addComponent(jRadioButton6)
                     .addComponent(jLabel3))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(jointPhantom_CheckBox)
                 .addContainerGap(7, Short.MAX_VALUE))
         );
 
@@ -507,7 +519,7 @@ public class FineTuning extends javax.swing.JDialog {
             jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel2Layout.createSequentialGroup()
                 .addContainerGap()
-                .addComponent(jPanel6, javax.swing.GroupLayout.PREFERRED_SIZE, 79, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addComponent(jPanel6, javax.swing.GroupLayout.PREFERRED_SIZE, 105, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(jPanel8, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addGap(5, 5, 5)
@@ -1104,21 +1116,24 @@ public class FineTuning extends javax.swing.JDialog {
 
             dati_sismici.useManPhant[0].setValue(true);
         }
-        if (jRadioButton6.isSelected()) {
-            try {
-                dati_sismici.phantom(2);
-                dati_sismici.useManPhant[1].setValue(false);
-            } catch (Exception ex) {
+        boolean terzoStrato = dati_sismici.hasLayer(3);
+        if (terzoStrato) {
+            if (jRadioButton6.isSelected()) {
+                try {
+                    dati_sismici.phantom(2);
+                    dati_sismici.useManPhant[1].setValue(false);
+                } catch (Exception ex) {
+                }
+
+            } else {
+                dati_sismici.VfB_A[2] = dati_sismici.man_Phant_and[1];
+                dati_sismici.VfB_R[2] = dati_sismici.man_Phant_rit[1];
+                dati_sismici.VfB_R[2].tAB = dati_sismici.VfB_A[2].getT(dati_sismici.VfB_R[1].scoppio);
+                dati_sismici.VfB_A[2].tAB = dati_sismici.VfB_R[2].getT(dati_sismici.VfB_A[1].scoppio);
+
+
+                dati_sismici.useManPhant[1].setValue(true);
             }
-
-        } else {
-            dati_sismici.VfB_A[2] = dati_sismici.man_Phant_and[1];
-            dati_sismici.VfB_R[2] = dati_sismici.man_Phant_rit[1];
-            dati_sismici.VfB_R[2].tAB = dati_sismici.VfB_A[2].getT(dati_sismici.VfB_R[1].scoppio);
-            dati_sismici.VfB_A[2].tAB = dati_sismici.VfB_R[2].getT(dati_sismici.VfB_A[1].scoppio);
-
-
-            dati_sismici.useManPhant[1].setValue(true);
         }
         GRM grm = new GRM();
         double[] TxAB = grm.FirstBrakeToDouble(dati_sismici.VfB_A[1].fb);
@@ -1131,7 +1146,9 @@ public class FineTuning extends javax.swing.JDialog {
         double[] zz = grm.compute_zz(tG, v1, v0);
         double[] tG2;
         
-        if (dati_sismici.VfB_A[2].fb.length == dati_sismici.stesa.get(0).ch) {
+        dati_sismici.Zg2 = new double[1];
+        dati_sismici.V3 = 0;
+        if (terzoStrato && dati_sismici.VfB_A[2].fb.length == dati_sismici.stesa.get(0).ch) {
             tV = grm.compute_tV(dati_sismici.VfB_A[2], dati_sismici.VfB_R[2], Math.max(dati_sismici.VfB_A[2].tAB, dati_sismici.VfB_R[2].tAB), dati_sismici.xy2);
             double v2 = grm.compute_v1(tV, dati_sismici.VfB_A[1].spaz);
             tG2 = grm.compute_tG(tG, dati_sismici.VfB_A[2], dati_sismici.VfB_R[2], Math.max(dati_sismici.VfB_A[2].tAB, dati_sismici.VfB_R[2].tAB), dati_sismici.xy, v2);
@@ -1457,6 +1474,10 @@ public class FineTuning extends javax.swing.JDialog {
         // TODO add your handling code here:
     }//GEN-LAST:event_man_phantom_layer1ActionPerformed
 
+    private void jointPhantom_CheckBoxItemStateChanged(java.awt.event.ItemEvent evt) {//GEN-FIRST:event_jointPhantom_CheckBoxItemStateChanged
+        dati_sismici.phantomJoint = jointPhantom_CheckBox.isSelected();
+    }//GEN-LAST:event_jointPhantom_CheckBoxItemStateChanged
+
     public void setParentDialog(JSezioneView argParent) {
         sV = argParent;
     }
@@ -1511,6 +1532,7 @@ public class FineTuning extends javax.swing.JDialog {
     private javax.swing.JRadioButton jRadioButton3;
     private javax.swing.JRadioButton jRadioButton4;
     private javax.swing.JRadioButton jRadioButton6;
+    private javax.swing.JCheckBox jointPhantom_CheckBox;
     private javax.swing.JRadioButton jRadioButton8;
     private javax.swing.JRadioButton jRadioButton9;
     private javax.swing.JScrollPane jScrollPane1;
@@ -1695,6 +1717,7 @@ public class FineTuning extends javax.swing.JDialog {
         }
 
         auto_phantom_layer1.setSelected(!dati_sismici.useManPhant[0].getValue());
+        jointPhantom_CheckBox.setSelected(dati_sismici.phantomJoint);
 
     }
 }

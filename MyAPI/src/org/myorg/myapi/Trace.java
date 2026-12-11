@@ -153,6 +153,76 @@ public class Trace {
 	    }
     }
 
+   /**
+    * Parsa un numero SEG2 tollerando la virgola decimale e i valori multipli
+    * (es. "SOURCE_LOCATION 33 0 0": X Y Z, si usa solo la prima coordinata).
+    * Ritorna NaN se il valore non e' interpretabile.
+    */
+   static double parseSeg2Number(String value) {
+       if (value == null) {
+           return Double.NaN;
+       }
+       String v = value.trim();
+       if (v.isEmpty()) {
+           return Double.NaN;
+       }
+       int end = 0;
+       while (end < v.length() && !Character.isWhitespace(v.charAt(end))) {
+           end++;
+       }
+       try {
+           return Double.parseDouble(v.substring(0, end).replace(',', '.'));
+       } catch (NumberFormatException ex) {
+           return Double.NaN;
+       }
+   }
+
+   /**
+    * Applica le stringhe di header SEG2 gia' separate ("CHIAVE valore"). Le
+    * stringhe vanno passate nell'ordine file-header, poi trace-header: le chiavi
+    * del trace sovrascrivono quelle ereditate dal file, come previsto dalla specifica.
+    */
+   public void setHeaderStrings(java.util.List<String> strings) {
+       for (String str : strings) {
+           String s = str.trim();
+           if (s.isEmpty()) {
+               continue;
+           }
+           sb.append(s).append('\n');
+           int sp = 0;
+           while (sp < s.length() && !Character.isWhitespace(s.charAt(sp))) {
+               sp++;
+           }
+           String key = s.substring(0, sp).toUpperCase();
+           String val = s.substring(sp);
+           double d;
+           switch (key) {
+               case "SAMPLE_INTERVAL":
+                   d = parseSeg2Number(val);
+                   if (!Double.isNaN(d)) {
+                       sampleInterval = d;
+                   }
+                   break;
+               case "SOURCE_LOCATION":
+                   d = parseSeg2Number(val);
+                   if (!Double.isNaN(d)) {
+                       shotLocation = d;
+                   }
+                   break;
+               case "RECEIVER_LOCATION":
+                   d = parseSeg2Number(val);
+                   if (!Double.isNaN(d)) {
+                       phoneLocation = d;
+                   }
+                   break;
+               default:
+                   break;
+           }
+       }
+       windowLength = length*sampleInterval*1000;
+       plotRange = new Range(0,windowLength);
+   }
+
    public void buildMetadata(){
        String delim = " "+(char)0+"\n";
        st = new StringTokenizer(sb.toString(),delim);

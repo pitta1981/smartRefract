@@ -1,6 +1,6 @@
 Manifest-Version: 1.0
 OpenIDE-Module: org.myorg.myapi
-OpenIDE-Module-Implementation-Version: 202609171
+OpenIDE-Module-Implementation-Version: 202611061
 OpenIDE-Module-Layer: org/myorg/myapi/layer.xml
 OpenIDE-Module-Localizing-Bundle: org/myorg/myapi/Bundle.properties
 
