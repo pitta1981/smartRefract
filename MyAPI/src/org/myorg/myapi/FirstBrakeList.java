@@ -55,9 +55,11 @@ public class FirstBrakeList implements Externalizable {
         dromoR = new JRetta[3];
         dromo[0] = new JRetta();
         dromo[1] = new JRetta();
+        dromo[2] = new JRetta();
 
         dromoR[0] = new JRetta();
         dromoR[1] = new JRetta();
+        dromoR[2] = new JRetta();
 
     linea = new ArrayList<FirstBrake>();
         zoomTr[0] = new ZoomTraceUtil();
@@ -888,18 +890,18 @@ public class FirstBrakeList implements Externalizable {
 
         int len = oi.readInt();
         dromo = new JRetta[len];
-        for (JRetta dr : dromo) {
-            dr = new JRetta();
-            dr.a = oi.readDouble();
-            dr.b = oi.readDouble();
+        for (int i = 0; i < len; i++) {
+            double a = oi.readDouble();
+            double b = oi.readDouble();
+            dromo[i] = new JRetta(a, b);
 
         }
         len = oi.readInt();
         dromoR = new JRetta[len];
-        for (JRetta dr : dromoR) {
-            dr = new JRetta();
-            dr.a = oi.readDouble();
-            dr.b = oi.readDouble();
+        for (int i = 0; i < len; i++) {
+            double a = oi.readDouble();
+            double b = oi.readDouble();
+            dromoR[i] = new JRetta(a, b);
         }
         len = oi.readInt();
         fb = new FirstBrake[len];
