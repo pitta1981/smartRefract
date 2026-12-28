@@ -24,6 +24,7 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.font.LineMetrics;
 import java.awt.image.BufferedImage;
+import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
@@ -54,6 +55,7 @@ import org.openide.util.Cancellable;
 import org.openide.util.Exceptions;
 import org.openide.util.ImageUtilities;
 import org.openide.util.Lookup;
+import org.openide.util.UserCancelException;
 import org.openide.util.lookup.AbstractLookup;
 import org.openide.util.lookup.InstanceContent;
 import org.openide.util.lookup.Lookups;
@@ -177,6 +179,76 @@ public class DocumentEditor extends TopComponent implements DocumentListener {
         }
     }
 
+    /**
+     * Associa il progetto al file appena scritto, aggiorna il titolo della
+     * scheda e toglie lo stato "modificato".
+     */
+    void markSaved(File file) {
+        obj.proj_file = file;
+        setDisplayName(file.getName());
+        MySavable savable = getLookup().lookup(MySavable.class);
+        if (savable != null) {
+            savable.unmodify();
+        }
+    }
+
+    /**
+     * Editor attivo o, se il focus è su un altro pannello, quello visibile
+     * nell'area editor. Con più progetti aperti findTopComponent("DocumentEditor")
+     * restituirebbe sempre lo stesso editor, non quello corrente.
+     */
+    static DocumentEditor findCurrent() {
+        TopComponent active = TopComponent.getRegistry().getActivated();
+        if (active instanceof DocumentEditor) {
+            return (DocumentEditor) active;
+        }
+        for (TopComponent tc : TopComponent.getRegistry().getOpened()) {
+            if (tc instanceof DocumentEditor && tc.isShowing()) {
+                return (DocumentEditor) tc;
+            }
+        }
+        TopComponent tc = WindowManager.getDefault().findTopComponent("DocumentEditor");
+        return tc instanceof DocumentEditor ? (DocumentEditor) tc : null;
+    }
+
+    /** File in un vecchio formato che l'utente ha scelto di non convertire. */
+    private File legacyFileToKeep = null;
+
+    private static boolean isLegacyFormat(File file) {
+        String name = file.getName().toLowerCase();
+        return name.endsWith(".txt") || name.endsWith(".srefract");
+    }
+
+    /**
+     * Chiede se convertire un vecchio progetto in .orefract. La scelta di
+     * mantenere il formato vale finché la scheda resta aperta.
+     *
+     * @return true per mantenere il formato attuale, false per convertire
+     * @throws UserCancelException se l'utente annulla il salvataggio
+     */
+    private boolean keepLegacyFormat(File file) throws UserCancelException {
+        if (file.equals(legacyFileToKeep)) {
+            return true;
+        }
+        String ext = file.getName().substring(file.getName().lastIndexOf('.'));
+        String convert = "Passa a .orefract (consigliato)";
+        String keep = "Mantieni " + ext;
+        Object result = DialogDisplayer.getDefault().notify(new NotifyDescriptor(
+                "Il progetto '" + file.getName() + "' usa un vecchio formato (" + ext + ").\n"
+                + "Vuoi passare al formato .orefract?",
+                "Formato del progetto",
+                NotifyDescriptor.DEFAULT_OPTION, NotifyDescriptor.QUESTION_MESSAGE,
+                new Object[]{convert, keep, NotifyDescriptor.CANCEL_OPTION}, convert));
+        if (keep.equals(result)) {
+            legacyFileToKeep = file;
+            return true;
+        }
+        if (convert.equals(result)) {
+            return false;
+        }
+        throw new UserCancelException("Salvataggio annullato");
+    }
+
     @Override
     public boolean canClose() {
         MySavable savable = getLookup().lookup(MySavable.class);
@@ -202,6 +274,8 @@ public class DocumentEditor extends TopComponent implements DocumentListener {
             savable.save();
             content.remove(savable);
             return true;
+        } catch (UserCancelException ex) {
+            return false;
         } catch (IOException ex) {
             Exceptions.printStackTrace(ex);
             return false;
@@ -686,20 +760,21 @@ public class DocumentEditor extends TopComponent implements DocumentListener {
         protected void handleSave() throws IOException {
             // Il documento va marcato pulito solo a scrittura riuscita: deregistrarlo
             // prima faceva perdere le modifiche se il salvataggio falliva.
-            if (tc().obj.proj_file != null) {
-                String name = tc().obj.proj_file.getName().toLowerCase();
-                if (name.endsWith("srefract")) {
-                    System.out.println(tc().obj.proj_file.getName());
-                    SaveProject.saveSmartRefractProject(tc().obj.proj_file, tc().obj);
-                    tc().setDisplayName(tc().obj.proj_file.getName());
-                } else if (name.endsWith("orefract")) {
-                    OpenRefractWriter.saveOpenRefractProject(tc().obj.proj_file, tc().obj);
-                    tc().setDisplayName(tc().obj.proj_file.getName());
+            File file = tc().obj.proj_file;
+            if (file != null && file.getName().toLowerCase().endsWith(".orefract")) {
+                OpenRefractWriter.saveOpenRefractProject(file, tc().obj);
+                tc().setDisplayName(file.getName());
+            } else if (file != null && isLegacyFormat(file) && keepLegacyFormat(file)) {
+                if (file.getName().toLowerCase().endsWith(".txt")) {
+                    saveProjectAs.saveLegacyFormat(file, tc().obj);
                 } else {
-                    // Default: salva in formato OpenRefract
-                    OpenRefractWriter.saveOpenRefractProject(tc().obj.proj_file, tc().obj);
-                    tc().setDisplayName(tc().obj.proj_file.getName());
+                    SaveProject.saveSmartRefractProject(file, tc().obj);
                 }
+                tc().setDisplayName(file.getName());
+            } else if (!saveProjectAs.saveAs(tc())) {
+                // Progetto nuovo o da convertire: saveAs propone un .orefract.
+                // Se nulla è stato scritto resta modificato.
+                throw new UserCancelException("Salvataggio annullato");
             }
             tc().content.remove(this);
             unregister();

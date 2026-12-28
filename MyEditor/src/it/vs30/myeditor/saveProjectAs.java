@@ -20,8 +20,6 @@ import org.openide.awt.ActionReference;
 import org.openide.awt.ActionRegistration;
 import org.openide.util.Exceptions;
 import org.openide.util.NbBundle.Messages;
-import org.openide.windows.TopComponent;
-import org.openide.windows.WindowManager;
 
 @ActionID(
         category = "File",
@@ -36,7 +34,18 @@ public final class saveProjectAs implements ActionListener {
 
     @Override
     public void actionPerformed(ActionEvent e) {
-        // TODO implement action body
+        DocumentEditor de = DocumentEditor.findCurrent();
+        if (de != null) {
+            saveAs(de);
+        }
+    }
+
+    /**
+     * Chiede il file di destinazione e vi salva il progetto dell'editor.
+     *
+     * @return true solo se il progetto è stato effettivamente scritto
+     */
+    static boolean saveAs(DocumentEditor de) {
         JFileChooser fc = new JFileChooser();
         /*MyEditor editor = new MyEditor();
          editor.open();
@@ -46,19 +55,13 @@ public final class saveProjectAs implements ActionListener {
         fc.addChoosableFileFilter(new Seg2FileFilter());
         fc.setMultiSelectionEnabled(false);
 
-        TopComponent tc = WindowManager.getDefault().findTopComponent("DocumentEditor");
-
-        // TopComponent tc = WindowManager.getDefault().findTopComponent("DocumentEditor");
-        //Lookup tcLookup = tc.getLookup();
-        //   ((MyViewerTopComponent) tc).jLabel1.setText("APIObject # save");
-        DocumentEditor de = (DocumentEditor) tc;
         APIObject obj = de.obj;
         //APIObject obj = ((geometryViewerTopComponent) tc).active;
         //   ((MyViewerTopComponent) tc).jLabel2.setText("APIObject # trace " + obj.tr.length);
-        try {
-            fc.setCurrentDirectory((obj.proj_file));
-        } catch (Exception ex) {
-
+        if (obj.proj_file != null) {
+            // Il formato standard è .orefract: lo si propone anche per i vecchi formati
+            String name = obj.proj_file.getName().replaceFirst("(?i)\\.(txt|srefract|orefract)$", "");
+            fc.setSelectedFile(new File(obj.proj_file.getAbsoluteFile().getParentFile(), name + ".orefract"));
         }
 
         if (obj.proj.licenza) {
@@ -80,6 +83,14 @@ public final class saveProjectAs implements ActionListener {
                         useOpenRefractFormat = true;
                     }
                     
+                    if (file.exists() && !file.equals(obj.proj_file)
+                            && javax.swing.JOptionPane.showConfirmDialog(null,
+                                    "Il file " + file.getName() + " esiste già. Sovrascriverlo?",
+                                    "Conferma salvataggio", javax.swing.JOptionPane.YES_NO_OPTION)
+                            != javax.swing.JOptionPane.YES_OPTION) {
+                        return false;
+                    }
+
                     if (useOpenRefractFormat) {
                         // Save in new OpenRefract JSON format
                         OpenRefractWriter.saveOpenRefractProject(file, obj);
@@ -88,6 +99,8 @@ public final class saveProjectAs implements ActionListener {
                         // Save in legacy text format
                         saveLegacyFormat(file, obj);
                     }
+                    de.markSaved(file);
+                    return true;
                     
                 } catch (Exception ex) {
                     // Senza notifica l'utente credeva di aver salvato un progetto perso.
@@ -103,9 +116,8 @@ public final class saveProjectAs implements ActionListener {
             } else {
                 //log.append("Open command cancelled by user." + newline);
             }
-        } else {
         }
-        // TODO implement action body
+        return false;
     }
 
     public static void saveSmartRefractProject(File file, APIObject obj) throws IOException {
@@ -121,7 +133,7 @@ public final class saveProjectAs implements ActionListener {
     /**
      * Saves project in legacy text format for backward compatibility
      */
-    private void saveLegacyFormat(File file, APIObject obj) throws IOException {
+    static void saveLegacyFormat(File file, APIObject obj) throws IOException {
         if (obj.TraceGroup == null || obj.TraceGroup.isEmpty()) {
             throw new IOException("Nessuno scoppio da salvare: il progetto è vuoto.");
         }
@@ -176,7 +188,7 @@ public final class saveProjectAs implements ActionListener {
         saveSmartRefractProject(binaryFile, obj);
     }
 
-    class Seg2FileFilter extends javax.swing.filechooser.FileFilter {
+    static class Seg2FileFilter extends javax.swing.filechooser.FileFilter {
 
         @Override
         public boolean accept(File f) {
@@ -191,7 +203,7 @@ public final class saveProjectAs implements ActionListener {
         }
     }
     
-    class OpenRefractFileFilter extends javax.swing.filechooser.FileFilter {
+    static class OpenRefractFileFilter extends javax.swing.filechooser.FileFilter {
 
         @Override
         public boolean accept(File f) {

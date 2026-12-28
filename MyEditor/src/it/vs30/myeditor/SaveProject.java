@@ -15,8 +15,6 @@ import javax.swing.JFileChooser;
 import org.myorg.myapi.APIObject;
 import org.myorg.myapi.FirstBrakeList;
 import org.openide.util.Exceptions;
-import org.openide.windows.TopComponent;
-import org.openide.windows.WindowManager;
 
 public final class SaveProject implements ActionListener {
 
@@ -33,13 +31,10 @@ public final class SaveProject implements ActionListener {
         fc.addChoosableFileFilter(new Seg2FileFilter());
         fc.setMultiSelectionEnabled(false);
 
-        TopComponent tc = WindowManager.getDefault().findTopComponent("DocumentEditor");
-        
-        
-       // TopComponent tc = WindowManager.getDefault().findTopComponent("DocumentEditor");
-        //Lookup tcLookup = tc.getLookup();
-        //   ((MyViewerTopComponent) tc).jLabel1.setText("APIObject # save");
-        DocumentEditor de=(DocumentEditor)tc;
+        DocumentEditor de = DocumentEditor.findCurrent();
+        if (de == null) {
+            return;
+        }
         APIObject obj=de.obj;
         //APIObject obj = ((geometryViewerTopComponent) tc).active;
         //   ((MyViewerTopComponent) tc).jLabel2.setText("APIObject # trace " + obj.tr.length);
@@ -78,6 +73,7 @@ public final class SaveProject implements ActionListener {
                         // Save in legacy text format
                         saveLegacyFormat(file, obj);
                     }
+                    de.markSaved(file);
                     
                 } catch (Exception ex) {
                     // Senza notifica l'utente credeva di aver salvato un progetto perso.
